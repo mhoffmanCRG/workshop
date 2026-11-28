@@ -147,9 +147,14 @@ export function createLatheView3d(canvas) {
       if (s.inner) revolved(s.inner, c['metal-edge'], 0.8, [3, 3], true);
       if (s.part) {
         const done = !pose || !pose.move || pose.move.done > s.feat;
-        // corners only: the rings where the outline changes direction
-        const corners = s.part.filter((q, i, a) => i === 0 || i === a.length - 1 ||
-          Math.abs((q[0] - a[i - 1][0]) * (a[i + 1][1] - q[1]) - (q[1] - a[i - 1][1]) * (a[i + 1][0] - q[0])) > 1e-6);
+        // corners only: the rings where the outline turns sharply (not every small step round an arc)
+        const corners = s.part.filter((q, i, a) => {
+          if (i === 0 || i === a.length - 1) return true;
+          const u = [q[0] - a[i - 1][0], q[1] - a[i - 1][1]], v = [a[i + 1][0] - q[0], a[i + 1][1] - q[1]];
+          const lu = Math.hypot(u[0], u[1]), lv = Math.hypot(v[0], v[1]);
+          if (lu < 1e-9 || lv < 1e-9) return false;
+          return Math.abs(u[0] * v[1] - u[1] * v[0]) / (lu * lv) > Math.sin(0.3);
+        });
         revolved(s.part, done ? c.cut : c.muted, done ? 1.4 : 1, done ? null : [4, 3], false);
         corners.forEach(([z, r]) => { if (r > 1e-6) poly(ring(z, r), done ? c.cut : c.muted, done ? 1 : 0.8, done ? null : [4, 3]); });
       }

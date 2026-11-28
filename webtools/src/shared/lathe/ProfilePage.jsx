@@ -1,7 +1,11 @@
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import LathePage from './LathePage.jsx';
+import SketchEditor from './SketchEditor.jsx';
+import { parseSketch, sketchSummary } from './sketch.js';
 import { ProgramSection } from '../toolpath/fields.jsx';
-import { LatheToolSection } from './fields.jsx';
-import { Num, Section, Text } from '../components/tool/Fields.jsx';
+import { LatheToolSection, StepsTable } from './fields.jsx';
+import { Num, Section } from '../components/tool/Fields.jsx';
 import { duration } from '../components/tool/Tiles.jsx';
 
 /*
@@ -56,6 +60,28 @@ const SETUP = {
   )
 };
 
+// The sketch shape in the settings: what is drawn, and the button that opens the editor over the page.
+function SketchField({ ctx, side }) {
+  const [open, setOpen] = useState(false);
+  const v = ctx.values;
+  if (v.shape !== 'sketch') return null;
+  const sk = parseSketch(v.sketch, side);
+  const stock = { dia: Number(v.stockDia) || 30, hole: Number(v.preBore) || 0, stickout: Number(v.stickout) || 50 };
+  return (
+    <div className="sketch-field">
+      <p className="sketch-summary">{sketchSummary(sk).replace(/^./, (c) => c.toUpperCase())}.</p>
+      <button type="button" onClick={() => setOpen(true)}>Edit the sketch</button>
+      <p className="hint">Draw the outline with lines and arcs, round or cut each corner, and type exact sizes. The toolpath follows as you draw.</p>
+      {/* over the whole window, outside the settings column so its scrollbar cannot show through */}
+      {open && createPortal(
+        <SketchEditor side={side} value={v.sketch} stock={stock} maxDown={side > 0 ? Number(v.downAngle) || 0 : 0}
+          onChange={(text) => ctx.edit('sketch', text)} onStock={(name, n) => ctx.edit(name, String(n))} onClose={() => setOpen(false)} />,
+        document.body
+      )}
+    </div>
+  );
+}
+
 export default function ProfilePage({ op, params, side, id }) {
   const what = side > 0 ? 'Length' : 'Depth';
   return (
@@ -79,18 +105,15 @@ export default function ProfilePage({ op, params, side, id }) {
             <Num name="stickout" label="Stock out of the chuck" unit="mm" min="0" step="1" />
             {side < 0 && <Num name="preBore" label="Drilled hole" unit="Ø mm" min="0" step="0.5" />}
           </Section>
-          <Section title="Shape" names={['dia', 'length', 'diaStart', 'diaEnd', 'steps', 'chamfer', 'fillet']}>
+          <Section title="Shape" names={['dia', 'length', 'diaStart', 'diaEnd', 'steps', 'sketch', 'chamfer', 'fillet']}>
             <Num name="dia" label="Diameter" unit="mm" min="0" step="0.1" shape="plain" />
             <Num name="diaStart" label="Diameter at the face" unit="mm" min="0" step="0.1" shape="taper" />
             <Num name="diaEnd" label={side > 0 ? 'Diameter at the end' : 'Diameter at the bottom'} unit="mm" min="0" step="0.1" shape="taper" />
             <Num name="length" label={what} unit="mm from the face" min="0" step="0.5" shape="plain taper" />
-            <Text name="steps" label="Steps from the face: diameter and length, or two diameters and a length for a taper" shape="steps" placeholder="16 10; 20 15; 20 24 12" />
-            <p className="hint" hidden={ctx.values.shape !== 'steps'}>
-              {side > 0 ? 'Separate the steps with semicolons; each starts where the last ended. The diameters must grow toward the chuck.'
-                : 'Separate the steps with semicolons; each starts where the last ended. The bore must narrow going deeper.'}
-            </p>
-            <Num name="chamfer" label="Chamfer on the edges" unit="mm, 0 = none" min="0" step="0.1" />
-            <Num name="fillet" label="Radius in the corners" unit="mm, 0 = none" min="0" step="0.1" />
+            <StepsTable side={side} shape="steps" />
+            <SketchField ctx={ctx} side={side} />
+            <Num name="chamfer" label="Chamfer on the edges" unit="mm, 0 = none" min="0" step="0.1" shape="plain taper steps" />
+            <Num name="fillet" label="Radius in the corners" unit="mm, 0 = none" min="0" step="0.1" shape="plain taper steps" />
           </Section>
           <Section title="Cutting" names={['doc', 'allowX', 'allowZ', 'retract', 'clearance']}>
             <Num name="doc" label="Depth of cut" unit="mm a side" min="0" step="0.1" />
@@ -100,8 +123,9 @@ export default function ProfilePage({ op, params, side, id }) {
             <Num name="clearance" label="Clearance" unit="mm" min="0" step="0.5" />
             <p className="hint">With both allowances 0 the roughing passes cut to size and there is no finishing pass.</p>
           </Section>
-          <LatheToolSection ctx={ctx} extra={side < 0 ? ['bar'] : []} dia={(r) => (side > 0 ? r.params.stockDia : r.stats.facts.dMax)}>
+          <LatheToolSection ctx={ctx} extra={side < 0 ? ['bar'] : ['downAngle']} dia={(r) => (side > 0 ? r.params.stockDia : r.stats.facts.dMax)}>
             {side < 0 && <Num name="bar" label="Boring bar diameter" unit="mm" min="0" step="1" />}
+            {side > 0 && <Num name="downAngle" label="Trailing edge clears" unit="° (steepest taper down)" min="0" max="60" step="1" />}
           </LatheToolSection>
           <ProgramSection />
         </>

@@ -5,7 +5,8 @@
  * The work is done in (z, q) with q = side × radius, side 1 outside and -1 inside. In q both cases look
  * alike: the stock surface is at qStock, the finished contour lies below it, q never falls going
  * deeper (away from the face, toward the chuck), and the tool takes off what lies at q above the level
- * it cuts at. Outside that means the diameters grow toward the chuck; inside, the bore narrows deeper in.
+ * it cuts at. Outside, q may also fall going deeper along a taper no steeper than the tool's trailing
+ * edge allows (o.maxDown); inside, the bore must narrow (or stay the same) deeper in.
  */
 import { fmt } from './program.js';
 
@@ -15,7 +16,10 @@ export function parseSteps(text) {
   if (!rows.length) return { error: 'Give at least one step: a diameter and a length.' };
   const out = [];
   for (let i = 0; i < rows.length; i++) {
-    const nums = rows[i].split(/[\s,x×*]+/i).filter(Boolean).map(Number);
+    const words = rows[i].split(/[\s,x×*]+/i).filter(Boolean);
+    if (words[0] === '?') return { error: 'Step ' + (i + 1) + ': enter its diameter.' };
+    if (words[words.length - 1] === '?') return { error: 'Step ' + (i + 1) + ': enter its length.' };
+    const nums = words.map(Number);
     if (!(nums.length === 2 || nums.length === 3) || nums.some((v) => !isFinite(v))) {
       return { error: 'Step ' + (i + 1) + ' ("' + rows[i] + '") should be a diameter and a length, or two diameters and a length.' };
     }
@@ -49,11 +53,21 @@ export function buildContour(o) {
   });
   const qLast = pts[pts.length - 1][1];
   if (qLast < o.qStock - 1e-9) pts.push([z, o.qStock]);
-  // q may not fall going deeper
+  // q may not fall going deeper, except outside along a taper the tool's trailing edge can follow
+  const maxDown = s > 0 ? (o.maxDown || 0) : 0;
   for (let i = 1; i < pts.length; i++) {
-    if (pts[i][1] < pts[i - 1][1] - 1e-9) {
+    const dq = pts[i - 1][1] - pts[i][1], dz = pts[i - 1][0] - pts[i][0];
+    if (dq <= 1e-9) continue;
+    if (dz <= 1e-9) {
       errors.push(s > 0
-        ? 'The diameters must grow (or stay the same) from the face toward the chuck: an undercut cannot be turned with a turning tool. Use Grooving for that.'
+        ? 'A step starts smaller than the one before ends: that is an undercut, which a turning tool cannot cut. Make the drop a taper (Taper to), or use Grooving.'
+        : 'The bore must narrow (or stay the same) going deeper in: an undercut cannot be bored with a boring bar. Use Grooving (inside) for that.');
+      break;
+    }
+    const ang = Math.atan2(dq, dz) * 180 / Math.PI;
+    if (s < 0 || ang > maxDown + 1e-6) {
+      errors.push(s > 0
+        ? 'A taper gets smaller toward the chuck at ' + fmt(ang, 1) + '°, steeper than the tool can follow (' + fmt(maxDown, 0) + '°, set under Tool and spindle). Make it longer or less steep.'
         : 'The bore must narrow (or stay the same) going deeper in: an undercut cannot be bored with a boring bar. Use Grooving (inside) for that.');
       break;
     }
@@ -118,51 +132,162 @@ export function samplePoints(segs) {
   return pts;
 }
 
-// First place along the points where q reaches `level`: { i (the point after it), at: [z, q] }, or null.
-function crossing(pts, level, from = 0) {
-  for (let i = Math.max(1, from); i < pts.length; i++) {
+// Whether m lies on the line from a to p, between them (to a millionth of the lengths).
+function straight(a, m, p) {
+  const u = sub(m, a), v = sub(p, m), lu = len(u), lv = len(v);
+  if (lu < 1e-9 || lv < 1e-9) return true;
+  return Math.abs(u[0] * v[1] - u[1] * v[0]) <= 1e-6 * lu * lv && u[0] * v[0] + u[1] * v[1] > 0;
+}
+
+// Highest q of the polyline pts over z in [za, zb] (za <= zb); beyond its last point it stays at qEnd.
+function maxIn(pts, za, zb, qEnd) {
+  let m = -Infinity;
+  const zLast = pts[pts.length - 1][0];
+  if (za < zLast) m = qEnd;
+  for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
-    if (b[1] >= level - 1e-9) {
-      if (a[1] >= level - 1e-9) return { i, at: a };
-      const f = (level - a[1]) / (b[1] - a[1]);
-      return { i, at: [a[0] + (b[0] - a[0]) * f, level] };
-    }
+    const lo = Math.min(a[0], b[0]), hi = Math.max(a[0], b[0]);
+    if (hi < za - 1e-12 || lo > zb + 1e-12) continue;
+    if (hi - lo < 1e-12) { m = Math.max(m, a[1], b[1]); continue; }
+    const at = (z) => a[1] + (b[1] - a[1]) * (z - a[0]) / (b[0] - a[0]);
+    m = Math.max(m, at(Math.max(lo, za)), at(Math.min(hi, zb)));
   }
-  return null;
+  return m;
+}
+
+/**
+ * The outline the roughing passes stop at: the contour grown by allowX in q and allowZ along Z both
+ * ways, so every face keeps its allowance, falling tapers too. Points from the face toward the chuck,
+ * z never rising; a shoulder is two points at one z.
+ */
+export function roughOutline(segs, allowX, allowZ, qStock) {
+  const pts = samplePoints(segs);
+  const z0 = pts[0][0], zEnd = pts[pts.length - 1][0];
+  const qEnd = Math.max(qStock, pts[pts.length - 1][1]);
+  if (!(allowZ > 1e-9)) return pts.map(([z, q]) => [z, q + allowX]);
+  const F = (z) => maxIn(pts, z - allowZ, Math.min(z + allowZ, z0), qEnd) + allowX;
+  const br = new Set();
+  pts.forEach(([z]) => { [z - allowZ, z, z + allowZ].forEach((v) => { if (v <= z0 + allowZ + 1e-9 && v >= zEnd - 1e-9) br.add(Math.round(v * 1e7) / 1e7); }); });
+  br.add(z0 + allowZ);
+  const zs = [...br].sort((a, b) => b - a);
+  const out = [];
+  const eps = 1e-6;
+  zs.forEach((z, k) => {
+    if (k > 0) {     // a few points between breakpoints, where the window's maximum may bend
+      const zp = zs[k - 1];
+      for (let t = 1; t < 4; t++) { const zz = zp + (z - zp) * t / 4; out.push([zz, F(zz)]); }
+    }
+    // a shoulder shows as a jump between just in front of z and just behind it; elsewhere the exact value
+    // (the limits from each side, extended to z from two points on the straight piece there)
+    const left = 2 * F(z + eps) - F(z + 2 * eps), right = 2 * F(z - eps) - F(z - 2 * eps);
+    if (k > 0 && Math.abs(right - left) > 1e-5) out.push([z, left], [z, right]);
+    else out.push([z, F(z)]);
+  });
+  // drop points on a straight line
+  const clean = [out[0]];
+  for (let k = 1; k < out.length; k++) {
+    const p = out[k];
+    if (Math.abs(p[0] - clean[clean.length - 1][0]) < 1e-9 && Math.abs(p[1] - clean[clean.length - 1][1]) < 1e-9) continue;
+    if (clean.length >= 2) {
+      const a = clean[clean.length - 2], m = clean[clean.length - 1];
+      if (straight(a, m, p)) { clean[clean.length - 1] = p; continue; }
+    }
+    clean.push(p);
+  }
+  return clean;
 }
 
 /**
  * Roughing passes. o: { side, segs, qStock, zStart (in front of the face), doc (depth of cut, radial),
  * allowX (radial), allowZ, retract, feed }. Writes them to the builder b and returns { levels: [q] }.
- * toR(q) = side × q turns q back into a radius for the builder.
+ *
+ * Each pass takes off one layer, from the last level (prev) down to its own (L): the tool runs at L
+ * where the outline lies below it, follows the outline where it lies between L and prev, and lifts
+ * over where it rises above prev (taken off by earlier passes), coming back down onto the far side.
+ * So a valley behind a falling taper is roughed as well as the steps in front of it.
  */
 export function roughPasses(b, o) {
   const s = o.side, X = (q) => s * q;
-  const pts = samplePoints(o.segs).map(([z, q]) => [z + o.allowZ, q + o.allowX]);
-  const qMin = pts[0][1];
+  const pts = roughOutline(o.segs, o.allowX, o.allowZ, o.qStock);
+  const qMin = Math.min(...pts.map((p) => p[1]));
+  const z0 = pts[0][0];
   const levels = [];
   if (!(o.qStock > qMin + 1e-9)) return { levels };
   const n = Math.max(1, Math.ceil((o.qStock - qMin) / o.doc - 1e-9));
   for (let k = 1; k <= n; k++) levels.push(o.qStock - (o.qStock - qMin) * k / n);
+  const qTop = (za, zb) => maxIn(pts, Math.min(za, zb), Math.min(Math.max(za, zb), z0), pts[pts.length - 1][1]);
   let prev = o.qStock;
+  let at = null;            // where the tool is: [z, q]
+
   levels.forEach((L) => {
-    const cr = crossing(pts, L);
-    if (!cr) { prev = L; return; }
-    b.phase = 'move';
-    b.rapid({ X: X(L) });
-    b.phase = 'rough';
-    b.line({ Z: cr.at[0] }, o.feed);
-    // up the contour to where the last pass cut, so no step is left for the finishing pass
-    let i = cr.i, cur = cr.at;
-    while (i < pts.length && pts[i][1] < prev - 1e-9) { cur = pts[i]; b.line({ X: X(cur[1]), Z: cur[0] }, o.feed); i++; }
-    if (i < pts.length && cur[1] < prev - 1e-9) {
-      const a = cur, bq = pts[i], f = (prev - a[1]) / (bq[1] - a[1] || 1);
-      cur = [a[0] + (bq[0] - a[0]) * f, prev];
-      b.line({ X: X(cur[1]), Z: cur[0] }, o.feed);
+    // the tool's path for this layer, as runs of points (z, q), broken where the outline rises above prev
+    const runs = [];
+    let run = null;
+    const put = (p) => {
+      if (!run) { run = []; runs.push(run); }
+      const last = run[run.length - 1];
+      if (!last || Math.abs(last[0] - p[0]) > 1e-9 || Math.abs(last[1] - p[1]) > 1e-9) run.push(p);
+    };
+    const gap = () => { run = null; };
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], c = pts[i];
+      // split the piece where it crosses L or prev
+      const ts = [0, 1];
+      [L, prev].forEach((v) => { if ((a[1] - v) * (c[1] - v) < 0) ts.push((v - a[1]) / (c[1] - a[1])); });
+      ts.sort((x, y) => x - y);
+      for (let k = 1; k < ts.length; k++) {
+        const P = (t) => [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
+        const p0 = P(ts[k - 1]), p1 = P(ts[k]), mid = P((ts[k - 1] + ts[k]) / 2)[1];
+        if (mid > prev + 1e-9) { gap(); continue; }
+        const lift = (p) => [p[0], Math.max(p[1], L)];
+        put(lift(p0)); put(lift(p1));
+      }
     }
-    b.phase = 'move';
-    b.line({ X: X(cur[1] + o.retract), Z: cur[0] + o.retract }, o.feed);
-    b.rapid({ Z: o.zStart });
+    runs.forEach((r) => {
+      // straight lines only where the path turns
+      const pth = [r[0]];
+      for (let k = 1; k < r.length; k++) {
+        const p = r[k];
+        if (pth.length >= 2) {
+          const a = pth[pth.length - 2], m = pth[pth.length - 1];
+          if (straight(a, m, p)) { pth[pth.length - 1] = p; continue; }
+        }
+        pth.push(p);
+      }
+      const start = pth[0];
+      if (Math.abs(start[0] - z0) < 1e-9) {
+        // from in front of the face, straight in along Z (one line with the cut along the first level)
+        b.phase = 'move';
+        if (at && at[0] < o.zStart - 1e-9) b.rapid({ Z: o.zStart });
+        b.rapid({ X: X(start[1]) });
+        b.phase = 'rough';
+        if (pth.length > 1 && Math.abs(pth[1][1] - start[1]) < 1e-9) pth[0] = [o.zStart, start[1]];
+        else b.line({ Z: start[0] }, o.feed);
+      } else {
+        // over what the earlier passes left standing, then down onto the start
+        const zFrom = at ? at[0] : o.zStart, qFrom = at ? at[1] : prev;
+        const qOver = Math.max(qFrom, qTop(start[0], zFrom) + o.retract);
+        b.phase = 'move';
+        if (!at) { b.rapid({ X: X(qOver) }); b.rapid({ Z: o.zStart }); } else if (qOver > qFrom + 1e-9) b.rapid({ X: X(qOver) });
+        b.rapid({ Z: start[0] });
+        b.rapid({ X: X(start[1] + o.retract) });
+        b.line({ X: X(start[1]) }, o.feed);
+        b.phase = 'rough';
+      }
+      for (let k = 1; k < pth.length; k++) b.line({ X: X(pth[k][1]), Z: pth[k][0] }, o.feed);
+      const end = pth[pth.length - 1];
+      b.phase = 'move';
+      b.line({ X: X(end[1] + o.retract), Z: end[0] + o.retract }, o.feed);
+      at = [end[0] + o.retract, end[1] + o.retract];
+    });
+    // back to the face over anything standing in the way
+    if (at) {
+      const qOver = Math.max(at[1], qTop(at[0], z0) + o.retract);
+      b.phase = 'move';
+      if (qOver > at[1] + 1e-9) b.rapid({ X: X(qOver) });
+      b.rapid({ Z: o.zStart });
+      at = [o.zStart, qOver];
+    }
     prev = L;
   });
   return { levels };
