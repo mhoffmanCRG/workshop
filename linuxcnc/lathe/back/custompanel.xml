@@ -1,0 +1,100 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<pyvcp>
+<!-- the RPM meter -->
+<relief>RAISED</relief>
+<bd>3</bd>
+<led>
+     <halpin>"G90"</halpin> 
+     <size>20</size> 
+     <on_color>"green"</on_color>
+     <off_color>"red"</off_color>
+</led>
+<meter>
+<halpin>"spindle_rpm"</halpin>
+<text>"Spindle"</text>
+<subtext>"RPM"</subtext>
+<size>200</size>
+<min_>0</min_>
+<max_>1200</max_>
+<majorscale>100</majorscale>
+<minorscale>50</minorscale>
+<region1>0,10,"yellow"</region1>
+</meter>
+    <label>
+        <text>"Commanded Spindle speed:"</text>
+    </label>
+    <bar>
+        <halpin>"spindle_speed"</halpin>
+        <max_>1000</max_>
+    </bar> 
+
+    <label>
+        <text>"PID Motor speed:"</text>
+    </label>
+<hbox>
+    <bar>
+        <halpin>"spindle_out"</halpin>
+        <max_>1000</max_>
+    </bar> 
+<led>
+     <halpin>"motor_at_speed"</halpin> 
+     <size>10</size> 
+     <on_color>"green"</on_color>
+     <off_color>"red"</off_color>
+</led>
+</hbox>
+    <label>
+        <text>"spindle_rpm:"</text>
+    </label>
+    <bar>
+        <halpin>"spindle_rpm2"</halpin>
+        <max_>1200</max_>
+    </bar> 
+
+
+<button>
+     <halpin>"oTouchOffProbe"</halpin>
+     <text>"Touch Off Probe"</text>
+     <font>('fixed',9)</font>
+</button>
+<button>
+     <halpin>"o100"</halpin>
+     <text>"Touch Off Diff"</text>
+     <font>('fixed',9)</font>
+</button>
+<button>
+     <halpin>"oTouchOffTool"</halpin>
+     <text>"Touch Off Tool"</text>
+     <font>('fixed',9)</font>
+</button>
+<button>
+     <halpin>"oG0X0Y0"</halpin>
+     <text>"G0 X0"</text>
+     <font>('fixed',9)</font>
+</button>
+<button>
+     <halpin>"oG0X0Y0Z5"</halpin>
+     <text>"G0 X0 Z5"</text>
+     <font>('fixed',9)</font>
+</button>
+<button>
+     <halpin>"oG0X0Y0Z0"</halpin>
+     <text>"G0 X0 Y0 Z0"</text>
+     <font>('fixed',9)</font>
+</button>
+<button>
+     <halpin>"o106"</halpin>
+     <text>"Tool 1 Diamond"</text>
+     <font>('fixed',9)</font>
+</button>
+<button>
+     <halpin>"o107"</halpin>
+     <text>"Tool 2 2MM Part"</text>
+     <font>('fixed',9)</font>
+</button>
+<button>
+     <halpin>"o108"</halpin>
+     <text>"Tool 3 Internal Thread"</text>
+     <font>('fixed',9)</font>
+</button>
+</pyvcp>

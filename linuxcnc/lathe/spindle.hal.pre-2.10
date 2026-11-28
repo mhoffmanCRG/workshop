@@ -1,0 +1,314 @@
+#~~~~~~~~~~~~ loadrt hm2_pci config=" num_encoders=1 num_pwmgens=0 num_stepgens=5 sserial_port_0=2000xxxx"
+
+	
+
+# external output signals DRIVE READY
+#net Xfault-in hm2_5i25.0.7i76.0.0.input-00-not => joint.0.amp-fault-in
+#loadrt mesa_uart
+loadrt or2 count=7
+loadrt xor2 count=1
+loadrt toggle names=toggle.0,toggle.mist
+loadrt and2 count=4
+loadrt toggle2nist count=1
+addf or2.0 servo-thread
+addf or2.1 servo-thread
+addf or2.2 servo-thread
+addf or2.3 servo-thread
+addf or2.4 servo-thread
+addf or2.5 servo-thread
+addf or2.6 servo-thread
+addf xor2.0 servo-thread
+addf toggle.mist servo-thread
+
+addf and2.0 servo-thread
+addf and2.1 servo-thread
+addf and2.2 servo-thread
+addf and2.3 servo-thread
+addf toggle.0 servo-thread
+addf toggle2nist.0 servo-thread
+
+
+
+# External Program Pause/Resume and Run/Step Buttons
+# Pause/Resume Section
+net pause-resume-btn and2.0.in0 and2.1.in0 <= hm2_5i25.0.7i76.0.0.input-27
+net pause-on toggle2nist.0.is-on and2.0.in1 and2.3.in1 <= halui.program.is-paused
+net run-on and2.1.in1 <= halui.program.is-running
+net pause-sig or2.0.in0 <= and2.0.out
+net resume-sig or2.0.in1 <= and2.1.out
+net toggle-ok toggle.0.in <= or2.0.out
+net togglesig toggle2nist.0.in <= toggle.0.out
+net toggleon halui.program.pause <= toggle2nist.0.on
+net toggleoff halui.program.resume <= toggle2nist.0.off
+# Run/Step Section
+net run-step-btn and2.2.in0 and2.3.in0 hal_manualtoolchange.change_button <= hm2_5i25.0.7i76.0.0.input-26
+net idle-on and2.2.in1 <= halui.program.is-idle
+# net pause.on and 2.3.in1 <= halui.program.is-paused
+# and2.3.in1 was added in the net pause-on statement in Pause/Resume Section
+net run-sig halui.mode.auto halui.program.run <= and2.2.out
+net step-sig halui.program.step <= and2.3.out
+
+#net change_change_button hal_manualtoolchange.change_button <=  hm2_5i25.0.7i76.0.0.input-23
+
+
+
+#net XReady hm2_5i25.0.7i76.0.0.input-00-not => or2.0.in0
+#net XError hm2_5i25.0.7i76.0.0.input-01 => or2.0.in1
+
+#net ZReady hm2_5i25.0.7i76.0.0.input-02-not => or2.1.in0
+#net ZError hm2_5i25.0.7i76.0.0.input-03 => or2.1.in1
+
+net XReady hm2_5i25.0.7i76.0.0.input-08-not => or2.6.in0
+net XError hm2_5i25.0.7i76.0.0.input-09 => or2.6.in1
+
+net ZReady hm2_5i25.0.7i76.0.0.input-10-not => or2.1.in0
+net ZError hm2_5i25.0.7i76.0.0.input-11 => or2.1.in1
+
+#net YReady hm2_5i25.0.7i76.0.0.input-04-not => or2.2.in0
+#net YError hm2_5i25.0.7i76.0.0.input-05 => or2.2.in1
+
+#net AReady hm2_5i25.0.7i76.0.0.input-06-not => or2.3.in0
+#net AError hm2_5i25.0.7i76.0.0.input-07 => or2.3.in1
+
+
+net XStop joint.0.amp-fault-in <= or2.6.out
+net YStop joint.1.amp-fault-in <= or2.1.out
+
+
+
+
+# --- PROBE IN ---
+net probe-or0 or2.5.in0 <= hm2_5i25.0.7i76.0.0.input-14-not
+net probe-or1 or2.5.in1 <= hm2_5i25.0.7i76.0.0.input-15-not
+
+net probe-in <= or2.5.out
+
+
+
+# --- ESTOP-OUT ---
+net estop-out hm2_5i25.0.7i76.0.0.output-06
+net estop-out hm2_5i25.0.7i76.0.0.output-07
+
+net mist-toggle toggle.mist.in <= hm2_5i25.0.7i76.0.0.input-04
+
+net mist-or0 xor2.0.in0 <= toggle.mist.out 
+net mist-or1 xor2.0.in1 <= iocontrol.0.coolant-mist
+
+
+net coolant-mist xor2.0.out hm2_5i25.0.7i76.0.0.output-15
+
+#net coolant-mist hm2_5i25.0.7i76.0.0.output-15
+net coolant-flood hm2_5i25.0.7i76.0.0.output-14
+
+
+
+
+# Jog Pendant
+loadrt mux4 count=1
+addf mux4.0 servo-thread
+
+# For velocity mode, set to 1
+# In velocity mode the axis stops when the dial is stopped
+# even if that means the commanded motion is not completed,
+# For position mode (the default), set to 0
+# In position mode the axis will move exactly jog-scale
+# units for each count, regardless of how long that might take,
+setp joint.0.jog-vel-mode 0
+setp axis.x.jog-vel-mode 0
+
+setp joint.1.jog-vel-mode 0
+setp axis.y.jog-vel-mode 0
+
+
+# This sets the scale that will be used based on the input to the mux4
+setp mux4.0.in0 0.00
+setp mux4.0.in1 0.001
+setp mux4.0.in2 0.01
+setp mux4.0.in3 0.1
+
+# The inputs to the mux4 component
+net scale1 mux4.0.sel1 <= hm2_5i25.0.7i76.0.0.input-24
+net scale2 mux4.0.sel0 <= hm2_5i25.0.7i76.0.0.input-25
+
+# The output from the mux4 is sent to each axis jog scale
+net mpg-scale <= mux4.0.out
+net mpg-scale => joint.0.jog-scale axis.x.jog-scale
+net mpg-scale => joint.1.jog-scale axis.y.jog-scale
+net mpg-scale => joint.2.jog-scale axis.z.jog-scale
+
+# The Axis select inputs
+net mpg-x axis.x.jog-enable <= hm2_5i25.0.7i76.0.0.input-21
+net mpg-y axis.y.jog-enable <= hm2_5i25.0.7i76.0.0.input-22
+net mpg-z axis.z.jog-enable <= hm2_5i25.0.7i76.0.0.input-20
+
+# The encoder output counts to the axis. Only the selected axis will move.
+net encoder-counts  <= hm2_5i25.0.7i76.0.0.enc0.count
+net encoder-counts => joint.0.jog-counts axis.x.jog-counts
+net encoder-counts => joint.1.jog-counts axis.y.jog-counts
+net encoder-counts => joint.2.jog-counts axis.z.jog-counts
+
+
+
+
+
+loadrt abs names=abs.spindle,abs.spindle2
+loadrt lowpass names=lowpass.spindle
+loadrt scale names=scale.spindle,scale.feed,scale.rapid,scale.spindleOver
+
+loadrt near
+loadrt timedelay 
+loadrt limit3 names=limit.spindle,limit.spindle_cmd
+
+addf abs.spindle              servo-thread
+addf abs.spindle2              servo-thread
+addf lowpass.spindle          servo-thread
+addf near.0		      servo-thread
+addf timedelay.0		servo-thread
+addf scale.spindle	      servo-thread
+addf limit.spindle            servo-thread
+addf limit.spindle_cmd        servo-thread
+
+#*******************
+#  SPINDLE S
+#*******************
+setp	limit.spindle.min	0
+setp	limit.spindle.max	1000
+#setp	limit.spindle.maxv	100
+
+
+setp	limit.spindle_cmd.min	100
+setp	limit.spindle_cmd.max	1000
+
+
+setp   pid.s.Pgain     [SPINDLE_9]P
+setp   pid.s.Igain     [SPINDLE_9]I
+setp   pid.s.Dgain     [SPINDLE_9]D
+setp   pid.s.bias      [SPINDLE_9]BIAS
+setp   pid.s.FF0       [SPINDLE_9]FF0
+setp   pid.s.FF1       [SPINDLE_9]FF1
+setp   pid.s.FF2       [SPINDLE_9]FF2
+setp   pid.s.deadband  [SPINDLE_9]DEADBAND
+setp   pid.s.maxoutput [SPINDLE_9]MAX_OUTPUT
+setp   pid.s.error-previous-target true
+
+net spindle-index-enable   <=>  pid.s.index-enable
+net spindle-enable          =>  pid.s.enable
+net spindle-vel-cmd-rpm-abs => limit.spindle_cmd.in
+net spindle_cmd_limit limit.spindle_cmd.out   => pid.s.command
+net spindle-fb-rpm-filtered-abs =>  pid.s.feedback
+net spindle-output         <=   pid.s.output
+
+setp   hm2_5i25.0.7i76.0.0.spinout-minlim    [SPINDLE_9]OUTPUT_MIN_LIMIT
+setp   hm2_5i25.0.7i76.0.0.spinout-maxlim    [SPINDLE_9]OUTPUT_MAX_LIMIT
+setp   hm2_5i25.0.7i76.0.0.spinout-scalemax  [SPINDLE_9]OUTPUT_SCALE
+
+net spindle-output      => abs.spindle2.in
+net spindle-output-abs abs.spindle2.out	
+
+net spindle-output  => limit.spindle.in
+ 
+net spindle-output-limit limit.spindle.out  => hm2_5i25.0.7i76.0.0.spinout
+
+net spindle-enable      => hm2_5i25.0.7i76.0.0.spinena
+net spindle-ccw         => hm2_5i25.0.7i76.0.0.spindir
+
+
+#hm2_5i25.0.7i76.0.0.
+# ---Encoder feedback signals/setup---
+setp    hm2_5i25.0.encoder.00.counter-mode 0
+setp    hm2_5i25.0.encoder.00.filter 1
+setp    hm2_5i25.0.encoder.00.index-invert 0
+setp    hm2_5i25.0.encoder.00.index-mask 0
+setp    hm2_5i25.0.encoder.00.index-mask-invert 0
+setp    hm2_5i25.0.encoder.00.scale  [SPINDLE_9]ENCODER_SCALE
+
+net spindle-revs             <=   hm2_5i25.0.encoder.00.position
+net spindle-vel-fb-rps       <=   hm2_5i25.0.encoder.00.velocity
+net spindle-index-enable     <=>  hm2_5i25.0.encoder.00.index-enable
+
+# ---setup spindle control signals---
+
+net spindle-vel-cmd-rps        <=  spindle.0.speed-out-rps
+net spindle-vel-cmd-rps-abs    <=  spindle.0.speed-out-rps-abs
+net spindle-vel-cmd-rpm        <=  spindle.0.speed-out
+net spindle-vel-cmd-rpm-abs    <=  spindle.0.speed-out-abs
+net spindle-enable             <=  spindle.0.on
+net spindle-cw                 <=  spindle.0.forward
+net spindle-ccw                <=  spindle.0.reverse
+net spindle-brake              <=  spindle.0.brake
+net spindle-revs               =>  spindle.0.revs
+net spindle-at-speed           =>  spindle.0.at-speed
+net spindle-vel-fb-rps         =>  spindle.0.speed-in
+net spindle-index-enable      <=>  spindle.0.index-enable
+
+## ---Setup spindle at speed signals---
+#
+#
+
+
+setp near.0.scale 1.01
+setp near.0.difference 50
+net spindle-vel-cmd-rpm    =>  near.0.in1
+net spindle-fb-rpm-filtered     =>  near.0.in2
+
+setp timedelay.0.on-delay 2.5
+setp timedelay.0.off-delay 0.01
+#net spindle-at-speed       <=  near.0.out
+net TDin timedelay.0.in <= near.0.out
+net spindle-at-speed <= timedelay.0.out 
+
+#
+## ---Spindle synchronized motion
+#
+##  Use ACTUAL spindle velocity from spindle encoder
+##  spindle-velocity bounces around so we filter it with lowpass
+##  spindle-velocity is signed so we use absolute component to remove sign
+##  ACTUAL velocity is in RPS not RPM so we scale it.
+#
+setp     scale.spindle.gain 60
+setp     lowpass.spindle.gain 0.001
+net spindle-vel-fb-rps        =>     scale.spindle.in
+net spindle-fb-rpm               scale.spindle.out       =>   lowpass.spindle.in
+net spindle-fb-rpm-filtered      lowpass.spindle.out         => abs.spindle.in   
+net spindle-fb-rpm-filtered-abs  abs.spindle.out 
+
+
+
+
+#loadrt scale names=scale.feed
+addf scale.feed servo-thread
+addf scale.rapid servo-thread
+addf scale.spindleOver servo-thread
+
+setp halui.feed-override.direct-value 1
+
+net feed-analogue hm2_5i25.0.7i76.0.0.analogin2 => scale.feed.in
+net feed-rapid hm2_5i25.0.7i76.0.0.analogin0 => scale.rapid.in
+net feed-spindleOver hm2_5i25.0.7i76.0.0.analogin1 => scale.spindleOver.in
+
+setp halui.feed-override.counts 0
+setp halui.feed-override.scale 0.01
+setp scale.feed.gain 10
+setp scale.rapid.gain 5
+setp scale.spindleOver.gain 10
+setp scale.feed.offset 0
+
+loadrt conv_float_s32 names=conv_float_s32_feed,conv_float_s32_rapid,conv_float_s32_spindleOver
+addf conv_float_s32_feed servo-thread
+addf conv_float_s32_rapid servo-thread
+addf conv_float_s32_spindleOver servo-thread
+
+net feedoverride1 conv_float_s32_feed.in <= scale.feed.out
+net feedoverride2 conv_float_s32_feed.out => halui.feed-override.counts
+
+setp halui.rapid-override.counts 0
+setp halui.rapid-override.scale 0.01
+net feedoverrideRo conv_float_s32_rapid.in <= scale.rapid.out
+net feedoverrideRi conv_float_s32_rapid.out => halui.rapid-override.counts
+
+
+setp halui.spindle.0.override.counts 0
+setp halui.spindle.0.override.scale 0.01
+net feedoverrideSo conv_float_s32_spindleOver.in <= scale.spindleOver.out
+net feedoverrideSi conv_float_s32_spindleOver.out => halui.spindle.0.override.counts
+#net feedoverride2 conv_float_s32_feed.out => halui.spindle.0.override.counts

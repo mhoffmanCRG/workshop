@@ -1,0 +1,4 @@
+#Estop on drive err
+net Xfault-in hm2_5i25.0.7i76.0.0.input-04 => axis.0.amp-fault-in
+net Yfault-in hm2_5i25.0.7i76.0.0.input-03 => axis.1.amp-fault-in
+

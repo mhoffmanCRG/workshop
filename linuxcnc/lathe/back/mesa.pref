@@ -1,0 +1,16 @@
+[DEFAULT]
+chk_set_zero = True
+chk_auto_rott = False
+ps_searchvel = 320.0
+ps_probevel = 25.0
+ps_z_clearance = 7.0
+ps_probe_max = 50.0
+ps_probe_latch = 1.0
+ps_probe_diam = 2.0
+ps_xy_clearance = 40.0
+ps_edge_lenght = 0.0
+ps_offs_x = 0.0
+ps_offs_y = 0.0
+ps_offs_z = 0.0
+ps_offs_angle = 0.0
+
