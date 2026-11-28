@@ -146,3 +146,91 @@ export function SlotIcon(props) {
     </Icon>
   );
 }
+
+// ---- lathe tools: the work seen from the side, chuck on the left, with the tool below it
+
+// The jaws of a chuck holding a bar, its end being faced by a tool coming down past the centre line.
+export function LatheFacingIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 8h7v8H4zM4 32h7v8H4z" />
+      <path d="M11 14h21v20H11" />
+      <path d="M4 24h40" strokeWidth="1.25" strokeDasharray="6 2 2 2" />
+      <path d="M32 14v20" />
+      <path d="M36 44V30l-3-4 6 2v16" />
+      <path d="M41 36V18M38 21l3-3 3 3" strokeWidth="1.5" />
+    </Icon>
+  );
+}
+
+// A stepped shaft turned down from the bar, a turning tool at the step.
+export function TurningIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 10h6v28H4z" />
+      <path d="M10 13h12v5h12v4h8v4h-8v4H22v5H10" />
+      <path d="M4 24h40" strokeWidth="1.25" strokeDasharray="6 2 2 2" />
+      <path d="M34 30l2 2v12M34 30l8 4v10" />
+    </Icon>
+  );
+}
+
+// A tube cut in half, with a boring bar reaching into the bore.
+export function BoringIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 8h32v10H4zM4 30h32v10H4z" />
+      <path d="M22 18v-3h14M22 30v3h14" strokeWidth="1.5" />
+      <path d="M4 24h40" strokeWidth="1.25" strokeDasharray="6 2 2 2" />
+      <path d="M21 30l3 3 0 0h20v-5H24" />
+    </Icon>
+  );
+}
+
+// A bar with a square groove and the grooving blade in it.
+export function GroovingIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 12h18v6h6v-6h16M4 36h18v-6h6v6h16" />
+      <path d="M4 24h40" strokeWidth="1.25" strokeDasharray="6 2 2 2" />
+      <path d="M22 30h6v14h-6z" />
+    </Icon>
+  );
+}
+
+// A hub cut along its centre line, the keyway along the top of the bore and the slotting bar in it.
+export function LatheKeywayIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 6h22v8h-22zM4 30h22v12h-22z" />
+      <path d="M4 18h22" strokeWidth="1.25" strokeDasharray="3 2" />
+      <path d="M4 24h40" strokeWidth="1.25" strokeDasharray="6 2 2 2" />
+      <path d="M16 14.5h5v4h23M16 14.5v7h28" />
+    </Icon>
+  );
+}
+
+// A bar with a parting blade almost through it, the part about to drop.
+export function PartingIcon(props) {
+  return (
+    <Icon {...props}>
+      <path d="M4 12h18v10M4 36h18v-10M27 12h17M27 36h17M27 12v10M27 36v-10" />
+      <path d="M4 24h40" strokeWidth="1.25" strokeDasharray="6 2 2 2" />
+      <path d="M22 27h5v17h-5z" />
+    </Icon>
+  );
+}
+
+// A bar with a thread along it and a pointed threading tool in a groove.
+export function LatheThreadIcon(props) {
+  let top = 'M4 12h8', bottom = 'M4 36h8';
+  for (let x = 12; x < 40; x += 4) { top += 'l2 4l2 -4'; bottom += 'l2 -4l2 4'; }
+  return (
+    <Icon {...props}>
+      <path d={top + 'h4'} />
+      <path d={bottom + 'h4'} />
+      <path d="M4 24h40" strokeWidth="1.25" strokeDasharray="6 2 2 2" />
+      <path d="M26 32l3 -6l3 6v12h-6z" />
+    </Icon>
+  );
+}

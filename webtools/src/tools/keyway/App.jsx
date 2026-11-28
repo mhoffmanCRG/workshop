@@ -364,15 +364,15 @@ export default function App() {
           </div>
 
           <div className="panel player">
-            <button type="button" disabled={!ok} onClick={() => engineRef.current?.togglePlay()}>{playState.on ? 'Pause' : 'Play'}</button>
+            <button type="button" disabled={!ok} onClick={() => engineRef.current?.togglePlay()}>{playState.on ? 'Pause' : 'Simulate'}</button>
             <button type="button" className="quiet" disabled={!playState.active}
               onClick={() => { engineRef.current?.stopPlayback(); refreshRef.current(); }}>Stop</button>
             <label className="inline">Speed{' '}
-              <select defaultValue="10" onChange={(e) => { if (engineRef.current) engineRef.current.speed = Number(e.target.value); }}>
+              <select defaultValue="1" onChange={(e) => { if (engineRef.current) engineRef.current.speed = Number(e.target.value); }}>
                 <option value="1">1&times;</option>
+                <option value="2">2&times;</option>
+                <option value="5">5&times;</option>
                 <option value="10">10&times;</option>
-                <option value="60">60&times;</option>
-                <option value="300">300&times;</option>
               </select>
             </label>
             <input type="range" ref={el.scrub} min="0" max="1000" step="1" defaultValue="0" disabled={!ok}

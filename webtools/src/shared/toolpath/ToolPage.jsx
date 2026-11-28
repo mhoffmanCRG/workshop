@@ -9,7 +9,7 @@ import MachineFollow from './MachineFollow.jsx';
 import { useMachineProgram } from '../linuxcnc/index.js';
 
 /*
- * The whole page of a toolpath tool (Facing, Pocket, Profile, Bore, Drilling, Slot): settings column,
+ * The whole page of a toolpath tool (the milling pages, and the lathe pages through shared/lathe): settings column,
  * tiles, 3D preview, the two drawings, playback, the LinuxCNC link, time calculator and G-code. A
  * tool supplies its generator and what is particular to it:
  *
@@ -18,14 +18,17 @@ import { useMachineProgram } from '../linuxcnc/index.js';
  *   id        prefix for what the page remembers in browser storage
  *   shapeKey  the setting chosen in the title (fields with shape="..." follow it)
  *   heading(values, edit)  the title; about: its tooltip; setup: the Job setup dialog's content
- *   fields(ctx)            the settings sections; ctx: { values, result, ok, last, locked }
+ *   fields(ctx)            the settings sections; ctx: { values, result, ok, last, locked (feeds from the material) }
  *   tiles(result, timeShown)  the summary tiles (a tile with id 'time' opens the time calculator)
  *   topKey, sectionCaption the drawings' captions; extra(result): panels above the G-code
  *   timeRows, timeNote     the time calculator's rows ([[bucket, label]]) and an extra note
+ *   views     the 3D preview and drawings to use (default: the milling ones; see engine.js)
+ *   axes      the machine position letters the page follows (default 'XYZ'; a lathe 'XZ')
+ *   viewHint  the 3D preview's caption
  *
  * A result's `auto` (e.g. feeds worked out from the material) is written into the settings form.
  */
-export default function ToolPage({ op, params, id, shapeKey, heading, about, setup, fields, tiles, topKey, sectionCaption, extra, timeRows, timeNote }) {
+export default function ToolPage({ op, params, id, shapeKey, heading, about, setup, fields, tiles, topKey, sectionCaption, extra, timeRows, timeNote, views, axes, viewHint }) {
   const KEY = { time: id + '-show-time', show: id + '-show', side: id + '-side-collapsed', warn: id + '-warnings-open', fold: id + '-collapsed' };
   const [values, setValues] = useState(params.initialValues);
   const valuesRef = useRef(values);
@@ -114,7 +117,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
     const e = createEngine({
       view3d: el.view3d.current, top: el.top.current, section: el.section.current, gcode: el.gcode.current,
       lineMark: el.lineMark.current, scrub: el.scrub.current, playInfo: el.playInfo.current
-    }, setPlayState);
+    }, setPlayState, views);
     engineRef.current = e;
     Object.keys(shown).forEach((k) => { e.view3d.show[k] = shown[k]; });
     e.showZero = shown.zero;
@@ -225,7 +228,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
     </button>
   );
   const form = { values, edit, setDefaults, shape: shapeKey ? values[shapeKey] : '', foldKey: KEY.fold };
-  const ctx = { values, edit, result, ok, last: lastGood.current, locked: !!(result && result.params.feedAuto) };
+  const ctx = { values, edit, result, ok, last: lastGood.current, locked: !!(result && (result.params.feedAuto || result.params.speedAuto)) };
 
   return (
     <FormContext.Provider value={form}>
@@ -260,7 +263,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
               {sideCollapsed && sideToggle}
               <div className="canvas-box"><canvas ref={el.view3d} /></div>
               <figcaption>
-                <span>3D preview. Drag to rotate, shift-drag to move, scroll to zoom, double-click to reset.</span>
+                <span>{viewHint || '3D preview. Drag to rotate, shift-drag to move, scroll to zoom, double-click to reset.'}</span>
                 <label className="inline"><input type="checkbox" checked={shown.path} onChange={(e) => onShow('path', e.target.checked)} /> Toolpath</label>
                 <label className="inline"><input type="checkbox" checked={shown.cutter} onChange={(e) => onShow('cutter', e.target.checked)} /> Tool</label>
                 <label className="inline"><input type="checkbox" checked={shown.part} onChange={(e) => onShow('part', e.target.checked)} /> Part</label>
@@ -283,15 +286,15 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
           </div>
 
           <div className="panel player">
-            <button type="button" disabled={!ok} onClick={() => engineRef.current?.togglePlay()}>{playState.on ? 'Pause' : 'Play'}</button>
+            <button type="button" disabled={!ok} onClick={() => engineRef.current?.togglePlay()}>{playState.on ? 'Pause' : 'Simulate'}</button>
             <button type="button" className="quiet" disabled={!playState.active}
               onClick={() => { engineRef.current?.stopPlayback(); refreshRef.current(); }}>Stop</button>
             <label className="inline">Speed{' '}
-              <select defaultValue="10" onChange={(e) => { if (engineRef.current) engineRef.current.speed = Number(e.target.value); }}>
+              <select defaultValue="1" onChange={(e) => { if (engineRef.current) engineRef.current.speed = Number(e.target.value); }}>
                 <option value="1">1&times;</option>
+                <option value="2">2&times;</option>
+                <option value="5">5&times;</option>
                 <option value="10">10&times;</option>
-                <option value="60">60&times;</option>
-                <option value="300">300&times;</option>
               </select>
             </label>
             <input type="range" ref={el.scrub} min="0" max="1000" step="1" defaultValue="0" disabled={!ok}
@@ -299,7 +302,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
             <output ref={el.playInfo} className="play-info">{IDLE_INFO}</output>
           </div>
 
-          <MachineFollow engineRef={engineRef} refreshRef={refreshRef} />
+          <MachineFollow engineRef={engineRef} refreshRef={refreshRef} axes={axes} />
 
           <TimeCalc ref={timePanel} result={ok ? result : null} hidden={timeHidden} rows={timeRows} note={timeNote} />
 

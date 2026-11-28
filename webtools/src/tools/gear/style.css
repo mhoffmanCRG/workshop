@@ -56,3 +56,7 @@
 .key-cut::before { border-color: var(--cut); }
 .key-finish::before { border-color: var(--finish); border-top-width: 1px; }
 .key-rough::before { border-color: var(--rough); border-top-style: dashed; border-top-width: 1px; }
+/* short screens: as the other tool pages (shared/components/tool/tool.css), with Gear's two drawings */
+@media (max-height: 760px) and (min-width: 760px) {
+  html .views { grid-template-areas: "tiles tiles" "view3d pulley" "view3d groove"; }
+}

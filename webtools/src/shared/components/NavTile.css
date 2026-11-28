@@ -40,3 +40,11 @@ a.nav-tile:active { transform: none; }
   .nav-tile { transition: none; }
   a.nav-tile:hover { transform: none; }
 }
+
+/* short screens (the AXIS Tools tab on a small monitor): lower tiles, so two rows fit with the title */
+@media (max-height: 760px) {
+  .nav-tile { aspect-ratio: auto; min-height: 150px; padding: 12px 10px; gap: 2px; }
+  .nav-tile-icon { width: 44px; height: 44px; margin-bottom: 4px; }
+  .nav-tile-title { font-size: 16px; }
+  .nav-tile-desc { font-size: 12.5px; }
+}

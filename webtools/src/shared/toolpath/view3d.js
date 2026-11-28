@@ -6,6 +6,7 @@
  *
  * Coordinates are program coordinates (mm): X right, Y away, Z up.
  */
+import { createViewCube } from '../viewcube.js';
 
 function colours() {
   const cs = getComputedStyle(document.documentElement), c = {};
@@ -38,7 +39,9 @@ export function movePoints(from, m) {
   const a = m.arc, n = Math.max(4, Math.ceil(Math.abs(a.turn) / (2 * Math.PI) * 64)), out = [];
   for (let i = 0; i <= n; i++) {
     const f = i / n, t = a.a0 + a.turn * f;
-    out.push([a.cx + a.r * Math.cos(t), a.cy + a.r * Math.sin(t), a.z0 + a.dz * f]);
+    // lathe arcs (shared/lathe/program.js) lie in the XZ plane, angle from +Z toward +X
+    if (a.plane === 'xz') out.push([a.cx + a.r * Math.sin(t), 0, a.cz + a.r * Math.cos(t)]);
+    else out.push([a.cx + a.r * Math.cos(t), a.cy + a.r * Math.sin(t), a.z0 + a.dz * f]);
   }
   return out;
 }
@@ -50,6 +53,13 @@ export function createView3d(canvas) {
   const show = { path: true, cutter: true, part: true, zero: true };
   let pose = null, scene = null, frame = 0;
   const box = canvas.parentElement;
+  // the navigation cube in the top-right corner (shared/viewcube.js)
+  const cube = createViewCube(box, {
+    get: () => [view.yaw, view.pitch],
+    set: (yaw, pitch) => { view.yaw = yaw; view.pitch = pitch; draw(); },
+    home: () => onReset(),
+    axes: [{ dir: [1, 0, 0], label: 'X', colour: '--axis-x' }, { dir: [0, 1, 0], label: 'Y', colour: '--axis-y' }, { dir: [0, 0, 1], label: 'Z', colour: '--axis-z' }]
+  });
   const labels = ['x', 'y', 'z'].map((k) => {
     const el = document.createElement('span');
     el.className = 'axis-label axis-' + k;
@@ -104,6 +114,7 @@ export function createView3d(canvas) {
   }
 
   function render() {
+    cube.draw();
     const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
     if (!(w > 0 && h > 0)) return;               // not laid out yet (AXIS tab at first load)
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -204,9 +215,15 @@ export function createView3d(canvas) {
     draw();
   }
   function onUp() { drag = null; }
+  // zoom about the point under the mouse: it stays put on screen while the rest grows or shrinks round it
   function onWheel(e) {
     e.preventDefault();
+    const before = view.zoom;
     view.zoom = Math.max(0.2, Math.min(40, view.zoom * Math.exp(-e.deltaY * 0.0015)));
+    const k = view.zoom / before, box = canvas.getBoundingClientRect();
+    const mx = e.clientX - box.left - box.width / 2, my = e.clientY - box.top - box.height / 2;
+    view.panX = mx - (mx - view.panX) * k;
+    view.panY = my - (my - view.panY) * k;
     draw();
   }
   function onReset() { Object.assign(view, DEFAULT_VIEW); draw(); }
@@ -228,6 +245,7 @@ export function createView3d(canvas) {
     dispose() {
       cancelAnimationFrame(frame);
       labels.forEach((el) => el.remove());
+      cube.dispose();
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);

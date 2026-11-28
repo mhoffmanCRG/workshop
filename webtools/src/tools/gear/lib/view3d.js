@@ -1,4 +1,5 @@
 import HTD from './htd.js';
+import { createViewCube } from '../../../shared/viewcube.js';
 
 /*
  * WebGL preview of the finished pulley with the cutter and one groove's
@@ -368,6 +369,13 @@ const HTDView3D = (function () {
       canvas.parentNode.appendChild(el);
       return el;
     });
+    // the navigation cube in the top-right corner (shared/viewcube.js); tilt here is its pitch
+    var cube = createViewCube(canvas.parentNode, {
+      get: function () { return [view.yaw, view.tilt]; },
+      set: function (yaw, tilt) { view.yaw = yaw; view.tilt = tilt; draw(); },
+      home: function () { resetView(); },
+      axes: [{ dir: [1, 0, 0], label: 'X', colour: '--axis-x' }, { dir: [0, 1, 0], label: 'Y', colour: '--axis-y' }, { dir: [0, 0, 1], label: 'Z', colour: '--axis-z' }]
+    });
 
     function setResult(r) {
       if (scene) {
@@ -452,6 +460,7 @@ const HTDView3D = (function () {
     }
 
     function render() {
+      cube.draw();
       var dpr = window.devicePixelRatio || 1;
       var w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }

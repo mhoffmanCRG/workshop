@@ -1,5 +1,6 @@
 import {
-  GearIcon, ThreadIcon, PcdIcon, KeywayIcon, FacingIcon, PocketIcon, ProfileIcon, BoreIcon, DrillIcon, SlotIcon
+  GearIcon, ThreadIcon, PcdIcon, KeywayIcon, FacingIcon, PocketIcon, ProfileIcon, BoreIcon, DrillIcon, SlotIcon,
+  LatheFacingIcon, TurningIcon, BoringIcon, GroovingIcon, PartingIcon, LatheThreadIcon, LatheKeywayIcon
 } from './shared/icons.jsx';
 
 /*
@@ -23,7 +24,14 @@ export const TOOLS = [
   { id: 'profile', title: 'Profile', description: 'Cut round a shape, with tabs', icon: ProfileIcon, href: 'profile/', machines: ['mill'] },
   { id: 'bore', title: 'Bore', description: 'Helix-mill holes to size', icon: BoreIcon, href: 'bore/', machines: ['mill'] },
   { id: 'drill', title: 'Drilling', description: 'Grids and rows of holes', icon: DrillIcon, href: 'drill/', machines: ['mill'] },
-  { id: 'slot', title: 'Slot', description: 'Straight slots at any angle', icon: SlotIcon, href: 'slot/', machines: ['mill'] }
+  { id: 'slot', title: 'Slot', description: 'Straight slots at any angle', icon: SlotIcon, href: 'slot/', machines: ['mill'] },
+  { id: 'lathe-facing', title: 'Facing', description: 'Face the end of the stock on the lathe', icon: LatheFacingIcon, href: 'lathe-facing/', machines: ['lathe'] },
+  { id: 'lathe-turning', title: 'Turning', description: 'Diameters, tapers and steps, with chamfers', icon: TurningIcon, href: 'lathe-turning/', machines: ['lathe'] },
+  { id: 'lathe-boring', title: 'Boring', description: 'Open a drilled hole to size, with steps', icon: BoringIcon, href: 'lathe-boring/', machines: ['lathe'] },
+  { id: 'lathe-grooving', title: 'Grooving', description: 'Square grooves, outside or in a bore', icon: GroovingIcon, href: 'lathe-grooving/', machines: ['lathe'] },
+  { id: 'lathe-parting', title: 'Parting off', description: 'Cut the finished part off the bar', icon: PartingIcon, href: 'lathe-parting/', machines: ['lathe'] },
+  { id: 'lathe-threading', title: 'Threading', description: 'Single-point threads with G76', icon: LatheThreadIcon, href: 'lathe-threading/', machines: ['lathe'] },
+  { id: 'lathe-keyway', title: 'Keyway', description: 'Slot a keyway in a bore, spindle locked', icon: LatheKeywayIcon, href: 'lathe-keyway/', machines: ['lathe'] }
 ];
 
 export function toolById(id) {

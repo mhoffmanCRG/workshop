@@ -2,13 +2,13 @@
  * The imperative core behind the React page: owns the 3D view, the two drawings and the
  * G-code playback. Playback runs at animation-frame rate, so it writes the scrub bar, the
  * playback readout and the line marker straight to their elements instead of going through
- * React state. React is told only when the Play / Stop buttons need to change.
+ * React state. React is told only when the Simulate / Stop buttons need to change.
  */
 import HTD from './htd.js';
 import HTDView3D from './view3d.js';
 import { drawPulley, drawGroove } from './drawings.js';
 
-export const IDLE_INFO = 'Play runs the G-code in the 3D preview and on both drawings.';
+export const IDLE_INFO = 'Simulate runs the G-code in the 3D preview and on both drawings.';
 
 function stamp(minutes) {
   var s = Math.floor(minutes * 60 + 1e-6), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
@@ -17,7 +17,7 @@ function stamp(minutes) {
 
 /**
  * el: { view3d, pulley, groove, gcode, lineMark, scrub, playInfo } DOM elements.
- * onPlayState({ on, active }) is called whenever the Play / Stop buttons should change.
+ * onPlayState({ on, active }) is called whenever the Simulate / Stop buttons should change.
  */
 export function createEngine(el, onPlayState) {
   var view3d = HTDView3D.create(el.view3d);
@@ -29,7 +29,7 @@ export function createEngine(el, onPlayState) {
     profiles: null,
     selected: null,
     showZero: true,
-    speed: 10,
+    speed: 1,
     machine: { refresh: function () {} }     // replaced by the LinuxCNC panel when it is present
   };
 

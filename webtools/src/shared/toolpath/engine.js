@@ -2,12 +2,15 @@
  * The imperative core behind a toolpath page (Facing, Pocket, ...): owns the 3D view, the two drawings and the
  * G-code playback. Playback runs at animation-frame rate, so it writes the scrub bar, the
  * playback readout and the line marker straight to their elements instead of going through
- * React state. React is told only when the Play / Stop buttons need to change.
+ * React state. React is told only when the Simulate / Stop buttons need to change.
  */
-import { createView3d } from './view3d.js';
+import { createView3d as createMillView3d } from './view3d.js';
 import { drawTop, drawSection } from './drawings.js';
 
-export const IDLE_INFO = 'Play runs the G-code in the 3D preview and on both drawings.';
+// The views of a milling page; a lathe page passes its own (shared/lathe/views.js).
+const MILL_VIEWS = { createView3d: createMillView3d, draws: [drawTop, drawSection] };
+
+export const IDLE_INFO = 'Simulate runs the G-code in the 3D preview and on both drawings.';
 
 function stamp(minutes) {
   const s = Math.floor(minutes * 60 + 1e-6), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
@@ -18,6 +21,8 @@ function stamp(minutes) {
 export function poseOn(from, m, f) {
   if (m.arc) {
     const a = m.arc, t = a.a0 + a.turn * f;
+    // lathe arcs lie in the XZ plane; their angle is measured from +Z toward +X
+    if (a.plane === 'xz') return { X: a.cx + a.r * Math.sin(t), Y: 0, Z: a.cz + a.r * Math.cos(t) };
     return { X: a.cx + a.r * Math.cos(t), Y: a.cy + a.r * Math.sin(t), Z: a.z0 + a.dz * f };
   }
   return { X: from.X + (m.X - from.X) * f, Y: from.Y + (m.Y - from.Y) * f, Z: from.Z + (m.Z - from.Z) * f };
@@ -25,12 +30,13 @@ export function poseOn(from, m, f) {
 
 /**
  * el: { view3d, top, section, gcode, lineMark, scrub, playInfo } DOM elements.
- * onPlayState({ on, active }) is called whenever the Play / Stop buttons should change.
+ * onPlayState({ on, active }) is called whenever the Simulate / Stop buttons should change.
+ * views: { createView3d(canvas), draws: [drawTop, drawSection] } for the 3D preview and the two drawings.
  */
-export function createEngine(el, onPlayState) {
-  const view3d = createView3d(el.view3d);
+export function createEngine(el, onPlayState, views = MILL_VIEWS) {
+  const view3d = views.createView3d(el.view3d);
   const play = { active: false, on: false, t: 0, last: 0, line: -1, lines: [], pose: null };
-  const e = { view3d, play, result: null, selected: null, showZero: true, speed: 10 };
+  const e = { view3d, play, result: null, selected: null, showZero: true, speed: 1 };
 
   const good = () => !!(e.result && e.result.gcode);
 
@@ -38,7 +44,7 @@ export function createEngine(el, onPlayState) {
     const r = good() ? e.result : null;
     const opts = { selected: e.selected, showZero: e.showZero, pose: play.pose };
     // a failing drawing must not stop the other one (or, inside a React effect, blank the page)
-    [[drawTop, el.top], [drawSection, el.section]].forEach(([fn, canvas]) => {
+    [[views.draws[0], el.top], [views.draws[1], el.section]].forEach(([fn, canvas]) => {
       try { fn(canvas, r, opts); } catch (err) { console.error('2D drawing failed:', err); }
     });
   };

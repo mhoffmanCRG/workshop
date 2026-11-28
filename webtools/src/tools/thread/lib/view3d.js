@@ -6,6 +6,7 @@
  *
  * Coordinates are program coordinates (mm): X right, Y away, Z up.
  */
+import { createViewCube } from '../../../shared/viewcube.js';
 
 function colours() {
   const cs = getComputedStyle(document.documentElement), c = {};
@@ -50,6 +51,13 @@ export function createView3d(canvas) {
   const show = { path: true, cutter: true, part: true, zero: true };
   let result = null, pose = null, scene = null, frame = 0;
   const box = canvas.parentElement;
+  // the navigation cube in the top-right corner (shared/viewcube.js)
+  const cube = createViewCube(box, {
+    get: () => [view.yaw, view.pitch],
+    set: (yaw, pitch) => { view.yaw = yaw; view.pitch = pitch; draw(); },
+    home: () => onReset(),
+    axes: [{ dir: [1, 0, 0], label: 'X', colour: '--axis-x' }, { dir: [0, 1, 0], label: 'Y', colour: '--axis-y' }, { dir: [0, 0, 1], label: 'Z', colour: '--axis-z' }]
+  });
   const labels = ['x', 'y', 'z'].map((k) => {
     const el = document.createElement('span');
     el.className = 'axis-label axis-' + k;
@@ -128,6 +136,7 @@ export function createView3d(canvas) {
   }
 
   function render() {
+    cube.draw();
     const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
     if (!(w > 0 && h > 0)) return;               // not laid out yet (AXIS tab at first load)
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -236,9 +245,15 @@ export function createView3d(canvas) {
     draw();
   }
   function onUp() { drag = null; }
+  // zoom about the point under the mouse: it stays put on screen while the rest grows or shrinks round it
   function onWheel(e) {
     e.preventDefault();
+    const before = view.zoom;
     view.zoom = Math.max(0.2, Math.min(40, view.zoom * Math.exp(-e.deltaY * 0.0015)));
+    const k = view.zoom / before, box = canvas.getBoundingClientRect();
+    const mx = e.clientX - box.left - box.width / 2, my = e.clientY - box.top - box.height / 2;
+    view.panX = mx - (mx - view.panX) * k;
+    view.panY = my - (my - view.panY) * k;
     draw();
   }
   function onReset() { Object.assign(view, DEFAULT_VIEW); draw(); }
@@ -260,6 +275,7 @@ export function createView3d(canvas) {
     dispose() {
       cancelAnimationFrame(frame);
       labels.forEach((el) => el.remove());
+      cube.dispose();
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);

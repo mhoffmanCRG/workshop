@@ -19,7 +19,8 @@ function moveAtLine(result, line) {
   return lo;
 }
 
-export default function MachineFollow({ engineRef, refreshRef }) {
+// axes: the position letters the page needs from LinuxCNC; any other is taken as 0 (a lathe has no Y).
+export default function MachineFollow({ engineRef, refreshRef, axes = 'XYZ' }) {
   useEffect(() => {
     let showing = false, wasRunning = false;
 
@@ -37,10 +38,10 @@ export default function MachineFollow({ engineRef, refreshRef }) {
       const ok = m.follow && st && st.pos && !st.error && r && r.gcode;
       if (!ok) { if (showing) { showing = false; e.stopPlayback(); } return; }
       const pos = st.pos;
-      if (pos.X === undefined || pos.Y === undefined || pos.Z === undefined) return;
+      if (axes.split('').some((a) => pos[a] === undefined)) return;
       const ours = programLoaded(m) && m.sent.gcode === r.gcode && isRunning(st) && st.line > 0;
       const mv = r.program.moves[ours ? moveAtLine(r, st.line - 1) : 0];
-      e.showMachinePose({ X: pos.X, Y: pos.Y, Z: pos.Z }, mv, ours ? mv.line : -1);
+      e.showMachinePose({ X: pos.X || 0, Y: pos.Y || 0, Z: pos.Z || 0 }, mv, ours ? mv.line : -1);
       showing = true;
       e.setInfo(ours ? 'Machine   line ' + st.line + '   ' + (e.play.lines[st.line - 1] || '')
         : 'Machine position shown. ' + IDLE_INFO);
@@ -50,7 +51,7 @@ export default function MachineFollow({ engineRef, refreshRef }) {
     const off = subscribeMachine(follow);
     follow();
     return () => { off(); refreshRef.current = () => {}; };
-  }, [engineRef, refreshRef]);
+  }, [engineRef, refreshRef, axes]);
 
   return null;
 }

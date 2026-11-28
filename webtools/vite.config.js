@@ -15,7 +15,14 @@ const pages = {
   profile: 'profile/index.html',
   bore: 'bore/index.html',
   drill: 'drill/index.html',
-  slot: 'slot/index.html'
+  slot: 'slot/index.html',
+  'lathe-facing': 'lathe-facing/index.html',
+  'lathe-turning': 'lathe-turning/index.html',
+  'lathe-boring': 'lathe-boring/index.html',
+  'lathe-grooving': 'lathe-grooving/index.html',
+  'lathe-parting': 'lathe-parting/index.html',
+  'lathe-threading': 'lathe-threading/index.html',
+  'lathe-keyway': 'lathe-keyway/index.html'
 };
 
 // Relative asset paths, so the built dist/ folder works wherever Apache serves it

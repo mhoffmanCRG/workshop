@@ -19,7 +19,7 @@
  */
 import { movePoints } from './view3d.js';
 
-function prep(canvas) {
+export function prep(canvas) {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
@@ -39,7 +39,7 @@ export function colours() {
 }
 
 // Label with a backing patch so it stays readable over the drawing.
-function tag(ctx, c, text, x, y, align, colour) {
+export function tag(ctx, c, text, x, y, align, colour) {
   ctx.save();
   ctx.font = '12px system-ui, sans-serif';
   ctx.textAlign = align || 'left'; ctx.textBaseline = 'middle';
@@ -50,7 +50,7 @@ function tag(ctx, c, text, x, y, align, colour) {
 }
 
 // Dimension line between two points with arrow heads and a label at its middle.
-function dim(ctx, c, x0, y0, x1, y1, text, colour) {
+export function dim(ctx, c, x0, y0, x1, y1, text, colour) {
   ctx.save();
   ctx.strokeStyle = ctx.fillStyle = colour; ctx.lineWidth = 1.2; ctx.setLineDash([]);
   ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
@@ -66,7 +66,7 @@ function dim(ctx, c, x0, y0, x1, y1, text, colour) {
 }
 
 // Program zero: the quartered-circle datum mark with an arrow along each axis in the drawing.
-function drawZero(ctx, c, px, py, axes) {
+export function drawZero(ctx, c, px, py, axes) {
   ctx.save();
   ctx.setLineDash([]); ctx.lineCap = 'round'; ctx.font = '700 12px system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -89,7 +89,7 @@ function drawZero(ctx, c, px, py, axes) {
   ctx.restore();
 }
 
-function message(ctx, c, w, h, text) {
+export function message(ctx, c, w, h, text) {
   ctx.fillStyle = c.muted; ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, w / 2, h / 2);
 }

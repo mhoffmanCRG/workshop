@@ -14,3 +14,8 @@
 }
 .kind-picker button + button { border-left: 1px solid var(--line); }
 .kind-picker button.on { background: var(--accent); color: var(--accent-text); }
+@media (max-height: 760px) {
+  .home { padding: 14px 16px 16px; }
+  .home-head { margin-bottom: 12px; }
+  .home .tile-grid { gap: 10px; }
+}
