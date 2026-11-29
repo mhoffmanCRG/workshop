@@ -15,8 +15,9 @@ import { bridgeAvailable } from './linuxcnc/bridge.js';
 
 export const CONTROLLERS = {
   linuxcnc: { label: 'LinuxCNC' },
-  // GRBL here means stock GRBL 1.1 on a 3-axis mill: no lathe codes, no 4th axis
-  grbl: { label: 'GRBL', kinds: ['mill'], axes: 'XYZ' }
+  // stock GRBL 1.1: a 3-axis mill, or a lathe on X and Z (lathe modes are converted); no 4th axis,
+  // no spindle-synchronised motion
+  grbl: { label: 'GRBL', axes: 'XYZ' }
 };
 const STORE_KEY = 'gcode-controller';
 const DEFAULT = 'grbl';
@@ -70,8 +71,8 @@ export function useOnControllerChange(fn) {
 export function controllerProblem(tool, c = current) {
   const ctl = CONTROLLERS[c.id];
   if (!tool || !ctl) return '';
-  if (ctl.kinds && tool.machines && !tool.machines.some((k) => ctl.kinds.indexOf(k) >= 0)) {
-    return tool.title + ' is a lathe tool, and lathe G-code (G7, G95, G96, G76) needs LinuxCNC; ' + ctl.label + ' cannot run it.';
+  if (tool.controllers && tool.controllers.indexOf(c.id) < 0) {
+    return tool.title + ' needs ' + tool.controllers.map((k) => CONTROLLERS[k].label).join(' or ') + ': ' + (tool.controllerWhy || ctl.label + ' cannot run its G-code') + '.';
   }
   const missing = ctl.axes ? (tool.needs || '').split('').filter((a) => ctl.axes.indexOf(a) < 0) : [];
   if (missing.length) return tool.title + ' needs the ' + missing.join(', ') + ' axis, and ' + ctl.label + ' drives ' + ctl.axes.split('').join(', ').replace(/, (\w)$/, ' and $1') + ' only.';

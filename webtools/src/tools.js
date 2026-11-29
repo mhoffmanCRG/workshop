@@ -12,7 +12,8 @@ import {
  *
  * `machines` lists the machine kinds a tool is for ('mill', 'lathe'); `needs` the axes it drives
  * beyond the machine's usual ones (Gear turns the A axis). Pages show only the tools that suit the
- * machine (shared/machineKind.js).
+ * machine (shared/machineKind.js). `controllers` limits a tool to the G-code targets that can run it
+ * (shared/controller.js), with `controllerWhy` saying why.
  */
 export const TOOLS = [
   { id: 'gear', title: 'Gear', description: 'Timing pulley grooves on the 4th axis', icon: GearIcon, href: 'gear/', machines: ['mill'], needs: 'A' },
@@ -30,7 +31,8 @@ export const TOOLS = [
   { id: 'lathe-boring', title: 'Boring', description: 'Open a drilled hole to size, with steps', icon: BoringIcon, href: 'lathe-boring/', machines: ['lathe'] },
   { id: 'lathe-grooving', title: 'Grooving', description: 'Square grooves, outside or in a bore', icon: GroovingIcon, href: 'lathe-grooving/', machines: ['lathe'] },
   { id: 'lathe-parting', title: 'Parting off', description: 'Cut the finished part off the bar', icon: PartingIcon, href: 'lathe-parting/', machines: ['lathe'] },
-  { id: 'lathe-threading', title: 'Threading', description: 'Single-point threads with G76', icon: LatheThreadIcon, href: 'lathe-threading/', machines: ['lathe'] },
+  { id: 'lathe-threading', title: 'Threading', description: 'Single-point threads with G76', icon: LatheThreadIcon, href: 'lathe-threading/', machines: ['lathe'],
+    controllers: ['linuxcnc'], controllerWhy: 'single-point threading keeps the tool in step with the spindle (G76), which GRBL cannot do' },
   { id: 'lathe-keyway', title: 'Keyway', description: 'Slot a keyway in a bore, spindle locked', icon: LatheKeywayIcon, href: 'lathe-keyway/', machines: ['lathe'] }
 ];
 
