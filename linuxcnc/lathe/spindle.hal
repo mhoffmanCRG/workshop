@@ -153,7 +153,9 @@ net encoder-counts => joint.2.jog-counts axis.z.jog-counts
 
 loadrt abs names=abs.spindle,abs.spindle2
 loadrt lowpass names=lowpass.spindle
-loadrt scale names=scale.spindle,scale.feed,scale.rapid,scale.spindleOver
+loadrt scale names=scale.spindle,scale.feed,scale.rapid,scale.spindleOver,scale.spindle_rps
+loadrt conv_sint_real names=conv.spindlecount
+loadrt ddt names=ddt.spindle
 
 loadrt near
 loadrt timedelay 
@@ -161,7 +163,10 @@ loadrt limit3 names=limit.spindle,limit.spindle_cmd
 
 addf abs.spindle              servo-thread
 addf abs.spindle2              servo-thread
+addf conv.spindlecount        servo-thread
+addf ddt.spindle              servo-thread
 addf lowpass.spindle          servo-thread
+addf scale.spindle_rps        servo-thread
 addf near.0		      servo-thread
 addf timedelay.0		servo-thread
 addf scale.spindle	      servo-thread
@@ -238,7 +243,7 @@ net spindle-ccw                <=  spindle.0.reverse
 net spindle-brake              <=  spindle.0.brake
 net spindle-revs               =>  spindle.0.revs
 net spindle-at-speed           =>  spindle.0.at-speed
-net spindle-vel-fb-rps         =>  spindle.0.speed-in
+net spindle-fb-rps-filtered    =>  spindle.0.speed-in
 net spindle-index-enable      <=>  spindle.0.index-enable
 
 ## ---Setup spindle at speed signals---
@@ -265,12 +270,24 @@ net spindle-at-speed <= timedelay.0.out
 ##  spindle-velocity is signed so we use absolute component to remove sign
 ##  ACTUAL velocity is in RPS not RPM so we scale it.
 #
-setp     scale.spindle.gain 60
-setp     lowpass.spindle.gain 0.001
-net spindle-vel-fb-rps        =>     scale.spindle.in
+#  The hm2 encoder velocity pin reads 3-11% high on this encoder (it spikes
+#  to ~2x and the spikes average in), so speed is taken from the raw count
+#  instead: d(counts)/dt is exact on average. It is coarse per servo period,
+#  so the lowpass is ~200 ms (gain 0.005 at 1 ms servo period).
+#  rawcounts is not reset by index, so threading does not kick the loop.
+#  scale.spindle.gain = 60 / ENCODER_SCALE (counts/s -> rpm)
+setp     scale.spindle.gain 0.6
+setp     lowpass.spindle.gain 0.005
+net spindle-rawcounts  hm2_5i25.0.encoder.00.rawcounts => conv.spindlecount.in
+net spindle-counts-f   conv.spindlecount.out => ddt.spindle.in
+net spindle-vel-pos    ddt.spindle.out       => scale.spindle.in
 net spindle-fb-rpm               scale.spindle.out       =>   lowpass.spindle.in
 net spindle-fb-rpm-filtered      lowpass.spindle.out         => abs.spindle.in   
 net spindle-fb-rpm-filtered-abs  abs.spindle.out 
+# corrected speed for motion (G95 feed per rev), rev/s
+setp     scale.spindle_rps.gain 0.0166666667
+net spindle-fb-rpm-filtered      => scale.spindle_rps.in
+net spindle-fb-rps-filtered      scale.spindle_rps.out
 
 
 

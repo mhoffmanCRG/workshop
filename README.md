@@ -141,6 +141,10 @@ mkdir -p ~/linuxcnc/configs
 ln -s ~/workshop/linuxcnc/mill ~/linuxcnc/configs/Mill
 ```
 
+The lathe is set up the same way: `~/linuxcnc/configs/lathe` is a link to `~/workshop/linuxcnc/lathe` (start it with `linuxcnc ~/linuxcnc/configs/lathe/mesa.ini`).
+
+> With the link in place, anything LinuxCNC or PNCconf saves goes straight into the repo. `linuxcnc.var` (offsets) and `tool.tbl` change on every run, so `git status` shows them as modified; commit them when the offsets or tools matter. Close LinuxCNC before you `git pull`, since a pull can change the files it is running from.
+
 Then create the program folder, which `PROGRAM_PREFIX` points at and where **Send to LinuxCNC** writes:
 
 ```bash
