@@ -18,7 +18,7 @@
 .mh-state.bad { color: var(--error-line); border-color: var(--error-line); }
 .mh-dro { display: inline-flex; gap: 12px; font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mh-dro b { margin-right: 4px; font-weight: 500; color: var(--muted); }
-.mh-btn { padding: 3px 10px; font-size: 13px; font-weight: 600; background: transparent; color: var(--accent); border: 1px solid var(--line); white-space: nowrap; }
+.mh-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; font-size: 13px; font-weight: 600; background: transparent; color: var(--accent); border: 1px solid var(--line); white-space: nowrap; }
 .mh-btn:hover:not(:disabled) { border-color: var(--accent); }
 .mh-btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .mh-btn.danger { color: var(--error-line); }
@@ -27,3 +27,4 @@
 .mh-follow { display: inline-flex; align-items: center; gap: 5px; min-height: 0; white-space: nowrap; }
 .mh-follow input { margin: 0; }
 .mh-info { flex: 1 1 200px; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mh-btn .btn-icon { flex: none; }

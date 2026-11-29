@@ -4,6 +4,7 @@ import {
   useMachine, toolbarUi, sendProgram, runProgram, pauseOrResume, stopMachine, setFollow,
   grblConnect, grblDisconnect, grblUnlock, grblHome
 } from '../linuxcnc/index.js';
+import { PlayIcon, PauseIcon, StopIcon, SendIcon, HomeIcon, UnlockIcon, PlugIcon, UnplugIcon } from '../buttonIcons.jsx';
 import './MachineHeader.css';
 
 /**
@@ -43,7 +44,7 @@ export default function MachineHeader() {
       ) : !link.connected ? (
         <>
           <button type="button" className="mh-btn primary" disabled={link.connecting} onClick={grblConnect}>
-            {link.connecting ? 'Connecting…' : 'Connect'}
+            <PlugIcon />{link.connecting ? 'Connecting…' : 'Connect'}
           </button>
           <span className="mh-info" title={link.error || m.info || ''}>
             {link.error || (m.info && m.info !== 'Disconnected.' ? m.info : 'Connect to the GRBL board over USB to send and run this G-code.')}
@@ -55,17 +56,17 @@ export default function MachineHeader() {
           <span className="mh-dro" aria-label="Position">
             {ui.dro.map(([k, v]) => <span key={k}><b>{k}</b>{v}</span>)}
           </span>
-          {p && <button type="button" className="mh-btn" disabled={!ui.canSend} onClick={sendProgram}>Send to GRBL</button>}
-          {p && <button type="button" className="mh-btn primary" disabled={!ui.canRun} title={ui.runTitle || undefined} onClick={runProgram}>Cycle start</button>}
-          <button type="button" className="mh-btn" disabled={!ui.canPause} onClick={pauseOrResume}>{ui.paused ? 'Resume' : 'Pause'}</button>
-          <button type="button" className="mh-btn danger" onClick={stopMachine}>Stop</button>
-          {alarm && <button type="button" className="mh-btn" onClick={grblUnlock} title="$X: clears the alarm without homing">Unlock</button>}
-          <button type="button" className="mh-btn" disabled={!st || (st.interp !== 'idle')} onClick={grblHome} title="$H: home the machine (homing must be set up in GRBL)">Home</button>
+          {p && <button type="button" className="mh-btn" disabled={!ui.canSend} onClick={sendProgram}><SendIcon />Send to GRBL</button>}
+          {p && <button type="button" className="mh-btn primary" disabled={!ui.canRun} title={ui.runTitle || undefined} onClick={runProgram}><PlayIcon />Cycle start</button>}
+          <button type="button" className="mh-btn" disabled={!ui.canPause} onClick={pauseOrResume}>{ui.paused ? <><PlayIcon />Resume</> : <><PauseIcon />Pause</>}</button>
+          <button type="button" className="mh-btn danger" onClick={stopMachine}><StopIcon />Stop</button>
+          {alarm && <button type="button" className="mh-btn" onClick={grblUnlock} title="$X: clears the alarm without homing"><UnlockIcon />Unlock</button>}
+          <button type="button" className="mh-btn" disabled={!st || (st.interp !== 'idle')} onClick={grblHome} title="$H: home the machine (homing must be set up in GRBL)"><HomeIcon />Home</button>
           {p && p.follow && (
             <label className="mh-follow"><input type="checkbox" checked={ui.follow} onChange={(e) => setFollow(e.target.checked)} /> Show machine</label>
           )}
           <span className="mh-info" title={ui.info || ''}>{ui.info}</span>
-          <button type="button" className="mh-btn quiet" onClick={grblDisconnect} title="Close the serial port">Disconnect</button>
+          <button type="button" className="mh-btn quiet" onClick={grblDisconnect} title="Close the serial port"><UnplugIcon />Disconnect</button>
         </>
       )}
     </header>

@@ -331,16 +331,20 @@ class MachineBar(Gtk.Box):
         self.dro = Gtk.Label()
         self.dro.get_style_context().add_class("dro")
 
-        def button(text, action, css=None):
+        # Symbolic theme icons, which GTK recolours to the button text (the dark theme in dark_gtk.css);
+        # the GRBL header in the page uses matching icons (webtools/src/shared/buttonIcons.jsx).
+        def button(text, action, icon, css=None):
             b = Gtk.Button.new_with_label(text)
+            b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+            b.set_always_show_image(True)
             b.connect("clicked", lambda *_: self.call(action))
             if css:
                 b.get_style_context().add_class(css)
             return b
-        self.send = button("Send to LinuxCNC", "send")
-        self.run = button("Cycle start", "run")
-        self.pause = button("Pause", "pause")
-        self.stop = button("Stop", "stop", "danger")
+        self.send = button("Send to LinuxCNC", "send", "document-send-symbolic")
+        self.run = button("Cycle start", "run", "media-playback-start-symbolic")
+        self.pause = button("Pause", "pause", "media-playback-pause-symbolic")
+        self.stop = button("Stop", "stop", "media-playback-stop-symbolic", "danger")
 
         self.follow = Gtk.CheckButton.new_with_label("Show machine")
         self.follow.set_tooltip_text("Show the machine in the preview")
@@ -389,7 +393,11 @@ class MachineBar(Gtk.Box):
         self.run.set_sensitive(bool(ui.get("canRun")))
         self.run.set_tooltip_text(ui.get("runTitle") or None)
         self.pause.set_sensitive(bool(ui.get("canPause")))
-        self.pause.set_label("Resume" if ui.get("paused") else "Pause")
+        paused = bool(ui.get("paused"))
+        if self.pause.get_label() != ("Resume" if paused else "Pause"):
+            self.pause.set_label("Resume" if paused else "Pause")
+            self.pause.set_image(Gtk.Image.new_from_icon_name(
+                "media-playback-start-symbolic" if paused else "media-playback-pause-symbolic", Gtk.IconSize.BUTTON))
         with self.follow.handler_block(self.follow_id):
             self.follow.set_active(bool(ui.get("follow")))
         info = ui.get("info") or ""
