@@ -9,7 +9,7 @@
 /* the title sits at the top of the settings column and stays put while the settings scroll under it;
    the right-hand column starts level with it */
 /* the row wraps rather than pushing the column wider than its grid track, which would slide it under the results */
-.top { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 0 2px; background: var(--bg); }
+.top { position: sticky; top: var(--machine-bar, 0px); z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 0 2px; background: var(--bg); }
 .side > * { min-width: 0; }
 .top h1 { display: inline-block; margin: 0; font-size: 16px; font-weight: 650; white-space: nowrap; cursor: help; }
 /* the belt profile is chosen in the title itself */
@@ -120,9 +120,9 @@ select option { color: var(--text); background-color: var(--panel); }
    takes whatever the rest leaves, and it scrolls on its own if its content does not fit */
 .results {
   display: flex; flex-direction: column; gap: 16px; min-width: 0;
-  position: sticky; top: 12px;
+  position: sticky; top: calc(12px + var(--machine-bar, 0px));
   margin-top: 12px;
-  height: calc(100vh - 24px);
+  height: calc(100vh - 24px - var(--machine-bar, 0px));
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -282,12 +282,13 @@ label.inline select { width: auto; margin-left: 0; }
    fits one screen with no page scroll. Each column scrolls on its own; the tiles shrink and the 3D view
    sits beside the two drawings, stacked, all sharing the height left above the playback bar. The
    time calculator, machine link and G-code are below it in the results column. The `html` prefix
-   outranks each page's own grid of views, loaded after this file. */
+   outranks each page's own grid of views, loaded after this file. --machine-bar is the height of the
+   GRBL machine header above the page (shared/grbl/MachineHeader.jsx), 0 without it. */
 @media (max-height: 760px) and (min-width: 760px) {
   html, body { height: 100%; overflow: hidden; }
-  html .layout { grid-template-columns: 300px minmax(0, 1fr); gap: 12px; padding: 0 0 0 12px; height: 100vh; overflow: hidden; }
+  html .layout { grid-template-columns: 300px minmax(0, 1fr); gap: 12px; padding: 0 0 0 12px; height: calc(100vh - var(--machine-bar, 0px)); overflow: hidden; }
   html .layout.side-collapsed { grid-template-columns: minmax(0, 1fr); padding-left: 0; }
-  html .side { height: 100vh; overflow-y: auto; padding: 0 4px 12px 0; gap: 8px; align-content: start; scrollbar-width: thin; }
+  html .side { height: calc(100vh - var(--machine-bar, 0px)); overflow-y: auto; padding: 0 4px 12px 0; gap: 8px; align-content: start; scrollbar-width: thin; }
   html .top { padding: 8px 0 2px; gap: 4px 6px; }
   html .top h1 { font-size: 15px; }
   html .menu-item { padding: 2px 8px; }
@@ -301,11 +302,11 @@ label.inline select { width: auto; margin-left: 0; }
   html select { padding-right: 22px; }
   html .hint { font-size: 12px; }
 
-  html .results { position: static; margin-top: 0; padding: 8px 12px 8px 0; height: 100vh; gap: 8px; scrollbar-width: thin; }
+  html .results { position: static; margin-top: 0; padding: 8px 12px 8px 0; height: calc(100vh - var(--machine-bar, 0px)); gap: 8px; scrollbar-width: thin; }
   html .layout.side-collapsed .results { padding-left: 12px; }
   /* the views take the screen less the playback bar (about 46px) and the gaps */
   html .views {
-    height: calc(100vh - 16px - 8px - 46px);
+    height: calc(100vh - 16px - 8px - 46px - var(--machine-bar, 0px));
     min-height: 300px;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
@@ -329,7 +330,7 @@ label.inline select { width: auto; margin-left: 0; }
   html .player button { min-width: 60px; padding: 4px 10px; }
   html .player input[type=range] { flex: 1 1 120px; min-width: 80px; }
   html .play-info { flex: 2 1 0; min-width: 0; font-size: 11.5px; }
-  html .results > .output { min-height: calc(100vh - 16px); }
+  html .results > .output { min-height: calc(100vh - 16px - var(--machine-bar, 0px)); }
 }
 
 /* navigation cube in the 3D preview's top-right corner (shared/viewcube.js) */

@@ -34,15 +34,20 @@ function chosen() {
   return { id: CONTROLLERS[pick] ? pick : DEFAULT, from: 'chosen' };
 }
 
-let current = detected() ? { id: 'linuxcnc', from: 'linuxcnc' } : chosen();
+// Worked out on first use, not at load, so the dev-server stand-ins (?mock-linuxcnc) are in place first.
+let current = null;
 const listeners = new Set();
 
 /** { id: 'linuxcnc' | 'grbl', from: 'linuxcnc' (detected, fixed) | 'chosen' } */
-export function getController() { return current; }
+export function getController() {
+  if (!current) current = detected() ? { id: 'linuxcnc', from: 'linuxcnc' } : chosen();
+  return current;
+}
 
 /** Switch in a normal browser. Ignored when LinuxCNC is detected. */
 export function chooseController(id) {
-  if (current.from === 'linuxcnc' || !CONTROLLERS[id] || id === current.id) return;
+  const now = getController();
+  if (now.from === 'linuxcnc' || !CONTROLLERS[id] || id === now.id) return;
   storeItem(STORE_KEY, id);
   current = { id, from: 'chosen' };
   listeners.forEach((fn) => fn());
@@ -68,7 +73,7 @@ export function useOnControllerChange(fn) {
  * Why a tool cannot make G-code for the chosen control, or '' if it can.
  * tool: an entry of src/tools.js (machines: kinds it is for; needs: extra axis letters).
  */
-export function controllerProblem(tool, c = current) {
+export function controllerProblem(tool, c = getController()) {
   const ctl = CONTROLLERS[c.id];
   if (!tool || !ctl) return '';
   if (tool.controllers && tool.controllers.indexOf(c.id) < 0) {

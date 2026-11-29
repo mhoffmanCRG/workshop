@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { startMachine, setBlocked } from './linuxcnc/machine.js';
 import { installMock } from './linuxcnc/mock.js';
+import { installMock as installGrblMock } from './grbl/mock.js';
+import MachineHeader from './grbl/MachineHeader.jsx';
 import { getMachineKind, unsuitable } from './machineKind.js';
 import { controllerProblem } from './controller.js';
 import { toolById } from '../tools.js';
@@ -22,6 +24,8 @@ import './theme.css';
 export function mount(element, name, toolId) {
   // dev server only: ?mock-linuxcnc fakes web_tab.py (see linuxcnc/mock.js); dropped from the build
   if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('mock-linuxcnc')) installMock();
+  // dev server only: ?mock-grbl fakes a GRBL board on a serial port (see grbl/mock.js)
+  if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('mock-grbl')) installGrblMock();
   const m = getMachineKind();
   const reason = toolId && m.from === 'linuxcnc' ? unsuitable(toolById(toolId), m) : '';
   setBlocked(reason);
@@ -30,6 +34,7 @@ export function mount(element, name, toolId) {
   const ctlReason = !reason && toolId ? controllerProblem(toolById(toolId)) : '';
   createRoot(document.getElementById('root')).render(
     <ErrorBoundary name={name}>
+      <MachineHeader />
       {reason && (
         <p className="machine-mismatch" role="alert">
           {reason} You can work out the G-code here, but it will not be sent to LinuxCNC.
