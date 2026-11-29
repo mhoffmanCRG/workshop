@@ -19,7 +19,7 @@ Each tool is its own page, reached from a landing page of tiles.
 
 | Tool | Does |
 | --- | --- |
-| **Gear** | Timing-pulley grooves (HTD 5M and similar) cut on the 4th (A) axis |
+| **Gear** | Timing-pulley grooves (HTD 5M and similar) cut on the 4th (A) axis, right through or stopping short of the far end |
 | **Threading** | Thread milling, inside and outside |
 | **PCD** | Holes on a pitch circle |
 | **Keyway** | Slotting an internal keyway |

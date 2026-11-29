@@ -32,12 +32,12 @@ export function Num({ name, label, unit, shape, disabled, ...attrs }) {
 }
 
 // options: [[value, text], ...]
-export function Sel({ name, label, options, shape }) {
+export function Sel({ name, label, options, shape, disabled }) {
   const f = useForm();
   return (
     <label hidden={hiddenFor(shape, f.shape)}>
       {label}{' '}
-      <select name={name} value={f.values[name] ?? ''} onChange={(e) => f.edit(name, e.target.value)}>
+      <select name={name} value={f.values[name] ?? ''} disabled={disabled} onChange={(e) => f.edit(name, e.target.value)}>
         {options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
     </label>

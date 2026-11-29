@@ -55,7 +55,9 @@ const HTD = (function () {
 
   var DEFAULTS = {
     teeth: 20,
-    faceWidth: 20,
+    faceWidth: 20,         // with stopped teeth, the length of the stock from the start face
+    stopped: false,        // teeth cut from the start face only and stop short of the far face
+    toothLength: 15,       // stopped teeth: full-depth length from the start face
     profile: '5M',         // key of PROFILES; the groove values below are that profile's nominal ones
     pld: 1.143,            // pitch diameter minus outside diameter
     grooveDepth: 2.16,
@@ -585,6 +587,13 @@ const HTD = (function () {
     if (!(p.shaftIn >= 0 && p.shaftIn <= 100)) e.push('Finish on the shaft must be between 0 and 100 percent.');
     pos('clearance', 'Clearance'); nonNeg('leadIn', 'Lead-in'); nonNeg('leadOut', 'Lead-out'); nonNeg('dwell', 'Spindle dwell');
     if (!isFinite(p.faceStart)) e.push('Face position must be a number.');
+    if (p.stopped) {
+      pos('toothLength', 'Toothed length');
+      // the ball runs the groove out over one cutter radius past the end of the full-depth teeth
+      var room = p.faceWidth - p.toolDia / 2;
+      if (p.toothLength > room + 1e-9) e.push('Stopped teeth must end at least the cutter radius (' + fmt(p.toolDia / 2, 2) + ' mm) short of the far face, or the cutter breaks out of it. ' +
+        (room > 0 ? 'Make the toothed length ' + fmt(room, 2) + ' mm or less, or lengthen the stock.' : 'Lengthen the stock.'));
+    }
     return e;
   }
 
@@ -877,7 +886,7 @@ const HTD = (function () {
     if (!rough.length) w.push('No roughing passes: this program expects the grooves to be roughed out already. On solid stock the finishing passes would cut the full ' + fmt(p.grooveDepth, 2) + ' mm groove depth in one go.');
     else if (roughSim.maxExcess > Math.min(0.5, 0.6 * Rt)) w.push('Finishing passes take up to ' + fmt(roughSim.maxExcess, 2) + ' mm in one cut.');
     if (p.leadIn < Rt) w.push('Lead-in is shorter than the cutter radius, so the cutter plunges into the stock at the start face.');
-    if (p.leadOut < Rt) w.push(p.pattern === 'zigzag'
+    if (!p.stopped && p.leadOut < Rt) w.push(p.pattern === 'zigzag'
       ? 'Lead-out is shorter than the cutter radius: the groove ends in a ball-shaped run-out and zigzag passes step over inside the metal.'
       : 'Lead-out is shorter than the cutter radius: the groove ends in a ball-shaped run-out, not full depth at the far face.');
     if (p.stepDown > Rt) w.push('Step-down is more than the cutter radius. That is a heavy slotting cut for a ball-nose cutter.');
@@ -896,11 +905,18 @@ const HTD = (function () {
     var zOff = p.zZero === 'top' ? -g.Ro : 0;
     var zSafe = g.Ro + p.clearance + zOff;
     var zApproach = g.Ro + Math.min(APPROACH, p.clearance) + zOff;
+    // Stopped teeth: every pass starts in air at the start face and stops inside the stock with the
+    // cutter centre at the end of the full-depth teeth, so the groove runs out in the shape of the
+    // ball. The cutter never steps down in the metal there: it lifts out and goes back to the start.
+    var stopped = !!p.stopped, oneway = stopped || p.pattern === 'oneway';
     var xs = p.faceStart - p.stockDir * p.leadIn;
-    var xe = p.faceStart + p.stockDir * (p.faceWidth + p.leadOut);
+    var xe = p.faceStart + p.stockDir * (stopped ? p.toothLength : p.faceWidth + p.leadOut);
+    var xFar = p.faceStart + p.stockDir * p.faceWidth;
+    var plainLength = stopped ? p.faceWidth - p.toothLength - Rt : 0;   // uncut stock left past the run-out
     // the rotary head holds one end of the stock; the cutter overruns the face nearest it by a lead plus its radius
+    // (stopped teeth that end toward the head leave the cutter inside the stock, short of that face)
     var headDir = p.headSide === 'left' ? -1 : 1, freeStart = p.stockDir === headDir;
-    var headRoom = (freeStart ? p.leadOut : p.leadIn) + Rt;
+    var headRoom = freeStart ? (stopped ? 0 : p.leadOut + Rt) : p.leadIn + Rt;
     // The part is turned until the cutter axis for this pass stands vertical.
     function machine(c, base) {
       var cs = Math.cos(c.tilt), sn = Math.sin(c.tilt);
@@ -908,7 +924,9 @@ const HTD = (function () {
     }
 
     var E = new Emitter(p), L = E.letters;
-    E.comment(prof.label + ' pulley, ' + p.teeth + ' teeth, face width ' + fmt(p.faceWidth, 2) + ' mm');
+    E.comment(prof.label + ' pulley, ' + p.teeth + ' teeth, ' + (stopped ? 'stock length ' + fmt(p.faceWidth, 2) + ' mm' : 'face width ' + fmt(p.faceWidth, 2) + ' mm'));
+    if (stopped) E.comment('Teeth cut from the start face only: full depth for ' + fmt(p.toothLength, 2) + ' mm, running out over ' + fmt(Rt, 2) + ' mm, ' +
+      fmt(plainLength, 2) + ' mm of plain stock beyond. Every pass runs one way into the blind end');
     E.comment('Pitch dia ' + fmt(g.PD, 3) + '  Outside dia ' + fmt(g.OD, 3) + '  Root dia ' + fmt(g.rootDia, 3));
     E.comment('Groove: depth ' + fmt(p.grooveDepth, 3) +
       (g.shape === 'trapezoid' ? ' (' + (p.grooveForm === 'N' ? 'N' : 'SE') + ' form), width at OD ' + fmt(p.grooveWidth, 3) + ', corner radius ' + fmt(p.grooveRadius, 3) : ', radius ' + fmt(p.grooveRadius, 3)) +
@@ -923,7 +941,8 @@ const HTD = (function () {
     if (tilted.length) E.comment('SETUP: positive ' + L.R + ' must carry the top of the stock toward ' + L.C + (p.topSense > 0 ? '+' : '-') + ', cutter reach ' + fmt(out.reach, 1) + ' mm');
     E.comment('SETUP: ' + L.L + fmt(p.faceStart, 3) + ' at the start face, stock runs toward ' + L.L + (p.stockDir > 0 ? '+' : '-'));
     E.comment('SETUP: rotary head at the ' + L.L + (headDir > 0 ? '+' : '-') + ' end, start face is ' + (freeStart ? 'the free end' : 'next to the head') +
-      ', keep the chuck ' + fmt(headRoom, 1) + ' mm or more clear of the face nearest it');
+      (stopped && freeStart ? ', the cutter stops ' + fmt(plainLength, 1) + ' mm short of the face nearest the chuck'
+        : ', keep the chuck ' + fmt(headRoom, 1) + ' mm or more clear of the face nearest it'));
     E.comment('Index ' + fmt(g.indexDeg, 4) + ' deg per tooth, ' + rough.length + ' roughing + ' + finish.length + ' finishing passes per groove');
     E.raw('G17 G21 G90 G94');
     if (p.wcs) E.raw(p.wcs);
@@ -962,7 +981,7 @@ const HTD = (function () {
       centres.forEach(function (c, i) {
         var m = machine(c, base);
         E.phase = i < roughCount ? 'rough' : 'finish';
-        var restart = p.pattern === 'oneway' || i === 0;
+        var restart = oneway || i === 0;
         if (restart || c.tilted || centres[i - 1].tilted) {
           // Retract along the cutter, turn and shift the part in the clear, then come back down.
           if (i > 0) E.rapid({ Z: zApproach });
@@ -997,7 +1016,7 @@ const HTD = (function () {
     // go round the other way, so it never has to wind back.
     var acrossAtStart = true;
     function cutAcross(k, c) {
-      var forward = k % 2 === 0, oneway = p.pattern === 'oneway', clearZ = zApproach;
+      var forward = k % 2 === 0, clearZ = zApproach;
       E.phase = k < rough.length ? 'rough' : 'finish';
       for (var n = 0; n < p.teeth; n++) {
         var gi = forward ? n : p.teeth - 1 - n;
@@ -1084,7 +1103,8 @@ const HTD = (function () {
       slowShare: tipUse.slowShare, tipShare: tipUse.tipShare, meanCutRadius: tipUse.meanRadius, tipPasses: tipUse.passes,
       forcedPasses: rough.filter(function (c) { return c.forced; }).length,
       zOff: zOff, headDir: headDir, headRoom: headRoom, freeStart: freeStart,
-      zSafe: zSafe, xs: xs, xe: xe
+      zSafe: zSafe, xs: xs, xe: xe, xFar: xFar,
+      stopped: stopped, oneway: oneway, plainLength: plainLength
     };
     return out;
   }

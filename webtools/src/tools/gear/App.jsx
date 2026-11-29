@@ -241,6 +241,7 @@ export default function App() {
     ['right', alongY ? 'Back (Y+ end)' : 'Right (X+ end)']
   ];
   const feedLocked = !!(result && result.params.feedAuto);
+  const stopped = !!values.stopped;
   // Open, the toggle sits in the settings title bar; collapsed, the settings leave the layout
   // altogether and the toggle floats over the top-left corner of the 3D view.
   const sideToggle = (
@@ -275,9 +276,12 @@ export default function App() {
           <Messages result={result} storeKey={WARN_KEY} />
 
           <form id="settings" className="settings" autoComplete="off" onSubmit={(e) => e.preventDefault()}>
-            <Section title="Pulley" names={['teeth', 'faceWidth']}>
+            <Section title="Pulley" names={['teeth', 'faceWidth', 'stopped', 'toothLength']}>
               <Num name="teeth" label="Teeth" min="6" max="400" step="1" />
-              <Num name="faceWidth" label="Face width" unit="mm" min="0" step="0.5" />
+              <Num name="faceWidth" label={stopped ? 'Stock length' : 'Face width'} unit="mm" min="0" step="0.5" />
+              <Check name="stopped">Teeth stop short of the far end (cut from one side only)</Check>
+              {stopped && <Num name="toothLength" label="Toothed length" unit="mm" min="0" step="0.5" />}
+              {stopped && <p className="hint">The teeth are cut in from the start face and stop inside the stock, for example short of a shoulder or flange. Toothed length is how far from the start face the teeth are full depth. Past that the ball-nose cutter leaves a curved run-out one cutter radius long, so the stock must be at least that much longer. Every pass runs one way, from the start face into the blind end, and lifts out there, so the pass pattern and lead-out are not used.</p>}
             </Section>
 
             <Section title="Groove profile" names={['grooveForm', 'grooveDepth', 'grooveWidth', 'grooveRadius', 'flankRadius', 'flankOffset', 'tipRadius', 'flankAngle', 'pld']}>
@@ -316,7 +320,7 @@ export default function App() {
               <Num name="stepDown" label="Roughing step-down" unit="mm" min="0" step="0.05" />
               <Num name="finishAllow" label="Finish allowance" unit="mm" min="0" step="0.01" />
               <Num name="scallop" label="Scallop height" unit="mm" min="0" step="0.001" />
-              <Sel name="pattern" label="Pass pattern" options={[['zigzag', 'Zigzag'], ['oneway', 'One way']]} />
+              <Sel name="pattern" label="Pass pattern" options={[['zigzag', 'Zigzag'], ['oneway', 'One way']]} disabled={stopped} />
               <Sel name="order" label="Order" options={[['tooth', 'Groove by groove'], ['split', 'Rough all, finish all'], ['pass', 'Pass by pass']]} />
               <p className="hint">Pass by pass makes each pass on every groove before the next one. The cutter keeps its lean for the whole pass, so the rotary only steps from groove to groove and never winds back. It turns the least with side cutting.</p>
             </Section>
@@ -339,8 +343,8 @@ export default function App() {
               <Sel name="stockDir" label="Stock runs toward" options={[['1', 'Positive direction'], ['-1', 'Negative direction']]} />
               <p className="hint">Choosing the head&rsquo;s side also sets &ldquo;Stock runs toward&rdquo; so the start face is the free end of the stock; change it back if you zero on the face next to the head. The drawings look at the free end, and the 3D view shows the head as close as the cutter and holder allow.</p>
               <Num name="leadIn" label="Lead-in" unit="mm" min="0" step="0.5" />
-              <Num name="leadOut" label="Lead-out" unit="mm" min="0" step="0.5" />
-              <p className="hint">Lead-in and lead-out are how far the cutter centre travels past each face. Keep both at least the cutter radius so plunges happen in air. Shorten lead-out only if the groove must stop at a shoulder.</p>
+              <Num name="leadOut" label="Lead-out" unit="mm" min="0" step="0.5" disabled={stopped} />
+              <p className="hint">Lead-in and lead-out are how far the cutter centre travels past each face. Keep both at least the cutter radius so plunges happen in air. For grooves that must end short of a shoulder, tick &ldquo;Teeth stop short of the far end&rdquo; under Pulley instead of shortening the lead-out.</p>
             </Section>
 
             <Section title="Program" names={['wcs', 'dwell', 'toolChange', 'toolNumber', 'coolant', 'returnA']}>

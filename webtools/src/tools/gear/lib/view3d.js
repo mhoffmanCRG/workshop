@@ -67,11 +67,10 @@ const HTDView3D = (function () {
 
   // ---- meshes: { pos: [], nor: [], idx: [] }
   // pitch: outline of one tooth pitch. Every tooth uses the same number of
-  // indices, so single teeth can be drawn on their own.
-  function pulleyMesh(r, pitch) {
-    var g = r.geom, p = r.params, N = g.teeth;
-    var x0 = Math.min(p.faceStart, p.faceStart + p.stockDir * p.faceWidth);
-    var x1 = Math.max(p.faceStart, p.faceStart + p.stockDir * p.faceWidth);
+  // indices, so single teeth can be drawn on their own. xa, xb: ends along X.
+  function pulleyMesh(r, pitch, xa, xb) {
+    var g = r.geom, N = g.teeth;
+    var x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
     var m = pitch.length, i, k;
 
     var nor2 = pitch.map(function (q, j) {
@@ -128,6 +127,10 @@ const HTDView3D = (function () {
   // Cross-section of one tooth pitch after each cutting pass, for the carving
   // preview. Returns one mesh pair per pass count: a side strip running from
   // x = 0 to x = 1 (stretched to length when drawn) and the end face at x = 0.
+  // With stopped teeth each pass count also gets `runout`: the end of the grooves, from where the
+  // cutter centre stops (x = 0) to one cutter radius past it (x = Rt), where the stock is uncut.
+  // At a distance d past the stop, every pass has cut the shape of a cutter of radius
+  // sqrt(Rt^2 - d^2) at the same place (the slice of the ball and of the shaft there).
   function passMeshes(r) {
     var g = r.geom, Rt = r.toolRadius, half = Math.PI / g.teeth, Rin = g.Rr * 0.9;
     var yb = g.Ro * Math.sin(half), yk = Rin * Math.sin(half), n = 150, ys = [], i;
@@ -161,10 +164,43 @@ const HTDView3D = (function () {
       return { side: side, face: face };
     }
 
-    var out = [build(z)];
+    // run-out sections, spaced evenly in angle round the ball so they bunch up where it curves fastest
+    var stopped = !!r.stats.stopped, nd = 10, dxs = [], rads = [], zr = null, a;
+    if (stopped) {
+      for (a = 0; a <= nd; a++) { var th = Math.PI / 2 * a / nd; dxs.push(Rt * Math.sin(th)); rads.push(a === nd ? 0 : Rt * Math.cos(th)); }
+      zr = rads.map(function () { return z.slice(); });
+    }
+    function loft() {
+      var mesh = { pos: [], nor: [], idx: [] }, j;
+      for (a = 0; a <= nd; a++) for (j = 0; j < m; j++) {
+        var jl = Math.max(0, j - 1), jr = Math.min(m - 1, j + 1), al = Math.max(0, a - 1), ar = Math.min(nd, a + 1);
+        // normal: (along X) x (across the pitch), pointing out of the metal
+        var ty = ys[jr] - ys[jl], tzy = zr[a][jr] - zr[a][jl], tx = dxs[ar] - dxs[al], tzx = zr[ar][j] - zr[al][j];
+        var nx = -ty * tzx, ny = -tzy * tx, nz = ty * tx, l = Math.hypot(nx, ny, nz) || 1;
+        mesh.pos.push(dxs[a], ys[j], zr[a][j]);
+        mesh.nor.push(nx / l, ny / l, nz / l);
+      }
+      for (a = 0; a < nd; a++) for (j = 0; j < m - 1; j++) {
+        var q = a * m + j;
+        mesh.idx.push(q, q + 1, q + m, q + 1, q + m + 1, q + m);
+      }
+      return mesh;
+    }
+
+    function stage(top) {
+      var s = build(top);
+      if (stopped) s.runout = loft();
+      return s;
+    }
+    var out = [stage(z)];
     r.rough.concat(r.finish).forEach(function (c) {
-      for (var j = 0; j < m; j++) z[j] = Math.min(z[j], HTD.cutFloor(c, ys[j], Rt, r.params.toolLength));
-      out.push(build(z));
+      var j;
+      for (j = 0; j < m; j++) z[j] = Math.min(z[j], HTD.cutFloor(c, ys[j], Rt, r.params.toolLength));
+      if (stopped) {
+        zr[0] = z.slice();
+        for (a = 1; a < nd; a++) for (j = 0; j < m; j++) zr[a][j] = Math.min(zr[a][j], HTD.cutFloor(c, ys[j], rads[a], r.params.toolLength));
+      }
+      out.push(stage(z));
     });
     return out;
   }
@@ -283,13 +319,13 @@ const HTDView3D = (function () {
 
   // Tool-tip path for the first groove, as line segments.
   function pathLines(r, centres, from) {
-    var p = r.params, Rt = r.toolRadius, s = r.stats, out = [];
+    var Rt = r.toolRadius, s = r.stats, out = [];
     var prev = from ? from.end : null, atStart = from ? from.atStart : true;
     centres.forEach(function (c) {
       var u = HTD.toolAxis(c), y = c.y - Rt * u.y, z = c.z - Rt * u.z;
-      if (p.pattern === 'oneway') atStart = true;
+      if (s.oneway) atStart = true;
       var xa = atStart ? s.xs : s.xe, xb = atStart ? s.xe : s.xs;
-      if (prev && p.pattern !== 'oneway') out.push(prev.x, prev.y, prev.z, xa, y, z);
+      if (prev && !s.oneway) out.push(prev.x, prev.y, prev.z, xa, y, z);
       out.push(xa, y, z, xb, y, z);
       prev = { x: xb, y: y, z: z };
       atStart = !atStart;
@@ -379,21 +415,26 @@ const HTDView3D = (function () {
 
     function setResult(r) {
       if (scene) {
-        [scene.pulley, scene.blank, scene.cutter, scene.holder, scene.rough, scene.finish, scene.axis, scene.trail, scene.zero.ball, scene.bar, scene.head].forEach(free);
+        [scene.pulley, scene.blank, scene.tail, scene.cutter, scene.holder, scene.rough, scene.finish, scene.axis, scene.trail, scene.zero.ball, scene.bar, scene.head].forEach(free);
         scene.zero.arrows.forEach(free);
-        scene.passes.forEach(function (ps) { free(ps.side); free(ps.face); });
+        scene.passes.forEach(function (ps) { free(ps.side); free(ps.face); free(ps.runout); });
       }
       scene = null; pose = null;
       if (r && r.gcode) {
-        var g = r.geom, Rt = r.toolRadius;
+        var g = r.geom, Rt = r.toolRadius, p = r.params, st = r.stats;
         var ds = Math.max(Math.min(0.05, g.pitch / 100), g.teeth * g.pitch * 1.52 / 9000);          // keeps the mesh inside 16-bit indices
-        var pm = pulleyMesh(r, HTD.pitchOutline(g, ds)), bm = pulleyMesh(r, blankPitch(g));
+        // stopped teeth: the grooves reach full depth up to xe, run out over one cutter radius
+        // (the runout meshes) and plain stock (the tail) carries on to the far face
+        var stopped = !!st.stopped, toothEnd = stopped ? st.xe : st.xFar, runEnd = st.xe + p.stockDir * Rt;
+        var pm = pulleyMesh(r, HTD.pitchOutline(g, ds), p.faceStart, toothEnd), bm = pulleyMesh(r, blankPitch(g), p.faceStart, toothEnd);
+        var tail = stopped && Math.abs(st.xFar - runEnd) > 1e-6 ? pulleyMesh(r, blankPitch(g), runEnd, st.xFar) : null;
+        var sx0 = Math.min(p.faceStart, st.xFar), sx1 = Math.max(p.faceStart, st.xFar);   // the whole stock
         var trail = trailLines(r.program);
         // cutter drawn at its real length, with a short holder above it
-        var toolLen = r.params.toolLength, holderLen = 8, holderRad = Math.max(5, 3 * Rt), toolX = (pm.x0 + pm.x1) / 2;
+        var toolLen = p.toolLength, holderLen = 8, holderRad = Math.max(5, 3 * Rt), toolX = (pm.x0 + pm.x1) / 2;
         var rough = pathLines(r, r.rough, null);
         var finish = pathLines(r, r.finish, r.params.order === 'tooth' ? rough : null);
-        var xa = Math.min(r.stats.xs, r.stats.xe), xb = Math.max(r.stats.xs, r.stats.xe);
+        var xa = Math.min(st.xs, st.xe, sx0), xb = Math.max(st.xs, st.xe, sx1);
         // program zero: on the rotary centreline across the part, at the centreline or the top of the stock in height
         var zeroLen = Math.max(5, Math.min(12, g.Ro * 0.5)), alongY = r.params.rotaryParallel === 'Y';
         var zero = {
@@ -401,7 +442,7 @@ const HTDView3D = (function () {
           arrows: [0, 1, 2].map(function (k) { return solid(arrowMesh(k, zeroLen)); }), ball: solid(ballMesh(zeroLen * 0.06))
         };
         // rotary head at its end of the part, drawn as near as the cutter and holder leave room for
-        var dir = r.stats.headDir, face = dir > 0 ? pm.x1 : pm.x0;
+        var dir = r.stats.headDir, face = dir > 0 ? sx1 : sx0;
         var chuck = face + dir * (r.stats.headRoom + holderRad), headRad = g.Ro + 7, headLen = 12;
         if (dir > 0) xb = Math.max(xb, chuck + headLen); else xa = Math.min(xa, chuck - headLen);
         if (dir !== headDir) { headDir = dir; view.yaw = homeYaw(); }
@@ -410,9 +451,10 @@ const HTDView3D = (function () {
           head: solid(cylinderX(Math.min(chuck, chuck + dir * headLen), Math.max(chuck, chuck + dir * headLen), headRad)),
           zero: zero,
           pulley: solid(pm), blank: solid(bm), perTooth: pm.perTooth, blankPerTooth: bm.perTooth,
+          tail: tail ? solid(tail) : null, stopped: stopped, blindX: st.xe, outDir: p.stockDir,
           trail: lines(trail.lines), trailCounts: trail.counts, trailStarts: trail.starts,
           teeth: g.teeth, turn: r.program.turn, toolX: (pm.x0 + pm.x1) / 2, toolTip: g.Rr,
-          passes: passMeshes(r).map(function (ps) { return { side: solid(ps.side), face: solid(ps.face) }; }),
+          passes: passMeshes(r).map(function (ps) { return { side: solid(ps.side), face: solid(ps.face), runout: ps.runout ? solid(ps.runout) : null }; }),
           moves: r.program.moves, x0: pm.x0, x1: pm.x1,
           cutter: solid(cutterMesh(toolX, g.Rr + Rt, Rt, Math.max(0.1, toolLen - Rt))),
           holder: solid(holderMesh(toolX, g.Rr + toolLen, g.Rr + toolLen + holderLen, holderRad)),
@@ -509,9 +551,26 @@ const HTDView3D = (function () {
         });
       }
 
+      // Stopped teeth: the run-out at the blind end of one tooth after `count` passes, and the plain
+      // stock beyond it. model places the tooth (the part's turn and the tooth's angle).
+      var step = 2 * Math.PI / scene.teeth, lastPass = scene.passes.length - 1;
+      function drawRunout(model, count) {
+        place(mul(model, mul(translate(scene.blindX, 0, 0), scale(scene.outDir))));
+        drawSolid(scene.passes[Math.max(0, Math.min(count, lastPass))].runout, col('metal-3d'));
+      }
+      function drawTail(model) {
+        if (!scene.tail) return;
+        place(model);
+        drawSolid(scene.tail, col('metal-3d'));
+      }
+
       gl.enable(gl.DEPTH_TEST);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
       if (!pose) {
+        if (scene.stopped) {
+          for (var t = 0; t < scene.teeth; t++) drawRunout(rotX(-t * step), lastPass);
+          drawTail(null);
+        }
         place(null);
         drawSolid(scene.pulley, col('metal-3d'));
         if (show.chuck) { drawSolid(scene.bar, col('metal-3d')); drawSolid(scene.head, col('rough')); }
@@ -526,17 +585,24 @@ const HTDView3D = (function () {
       // Playback: the part turns with the rotary axis and each groove is shown
       // as the passes made so far have left it.
       var part = rotX(pose.P * Math.PI / 180), N = scene.teeth, metal = col('metal-3d');
-      var mvNow = scene.moves[pose.move], last = scene.passes.length - 1, step = 2 * Math.PI / N;
+      var mvNow = scene.moves[pose.move], last = lastPass;
       var x0 = scene.x0, x1 = scene.x1, partial = [], i;
-      place(part);
+      // with stopped teeth the blind end has no end face: the run-out carries on from it
+      var blindHigh = scene.stopped && scene.outDir > 0, blindLow = scene.stopped && scene.outDir < 0;
+      var cutterAtBlind = scene.stopped && Math.abs(pose.L - scene.blindX) < 1e-6;
       for (i = 0; i < N; i++) {
         var k = ((scene.turn * i) % N + N) % N;             // mesh tooth that groove i is cut into
         var count = mvNow.groove < 0 ? 0 : i < mvNow.groove ? mvNow.after : i > mvNow.groove ? mvNow.before : mvNow.done;
         var active = i === mvNow.groove && mvNow.stroke;
-        if (!active && count <= 0) drawSolid(scene.blank, metal, k * scene.blankPerTooth, scene.blankPerTooth);
+        // the stroke in progress has cut the run-out once the cutter reaches the end of the teeth
+        if (scene.stopped) drawRunout(mul(part, rotX(-k * step)), active && cutterAtBlind ? count + 1 : count);
+        place(part);
+        // (uncut teeth of stopped grooves use the sampled section, so they meet the run-out without a seam)
+        if (!active && count <= 0 && !scene.stopped) drawSolid(scene.blank, metal, k * scene.blankPerTooth, scene.blankPerTooth);
         else if (!active && count >= last) drawSolid(scene.pulley, metal, k * scene.perTooth, scene.perTooth);
         else partial.push({ k: k, count: Math.min(count, last), active: active });
       }
+      drawTail(part);
       partial.forEach(function (t) {
         var tooth = mul(part, rotX(-t.k * step));
         function span(mesh, xa, xb) {
@@ -563,7 +629,8 @@ const HTDView3D = (function () {
         } else {
           span(lo, x0, x1);
         }
-        face(lo, x0, false); face(hi, x1, true);
+        if (!blindLow) face(lo, x0, false);
+        if (!blindHigh) face(hi, x1, true);
       });
       place(part);
       if (show.chuck) { drawSolid(scene.bar, metal); drawSolid(scene.head, col('rough')); }
