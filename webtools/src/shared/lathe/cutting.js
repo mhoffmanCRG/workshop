@@ -169,7 +169,7 @@ export function toolComment(p, kind) {
  * The tool's outline around its controlled point, in (z, r) mm for a tool on the outside (r up is
  * away from the centre). side -1 mirrors it for a tool inside a bore.
  *   turn    a right-hand turning tool: cuts toward the chuck and faces toward the centre; down: its
- *           trailing edge angle (default 10°)
+ *           trailing edge angle (default 10°); neutral: ground the same both ways, pointing straight in
  *   bore    a boring bar of diameter bar
  *   blade   a grooving or parting blade of width w; ref 'left' or 'right' is the corner it is set on
  *   thread  a threading tool with the given included angle
@@ -189,7 +189,7 @@ export function toolShape(kind, o = {}) {
   } else {
     // the trailing edge (toward the face) at o.down degrees off the Z axis: the steepest taper down toward the chuck it clears
     const t = Math.tan(Math.min(60, Math.max(10, o.down || 10)) * Math.PI / 180), k = Math.min(8, 12 / t);
-    pts = [[0, 0], [k, k * t], [k + 2, 14], [1.4, 14], [0.2, 7]];
+    pts = o.neutral ? [[0, 0], [k, k * t], [k, 14], [-k, 14], [-k, k * t]] : [[0, 0], [k, k * t], [k + 2, 14], [1.4, 14], [0.2, 7]];
   }
   return o.side === -1 ? pts.map(([z, r]) => [z, -r]) : pts;
 }

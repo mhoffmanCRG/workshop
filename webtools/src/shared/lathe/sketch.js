@@ -106,7 +106,13 @@ export function sketchContour(sk, o) {
   const chain = [[P[0][0], P[0][1] - 1e6]].concat(P);
   // open: the outline runs off the end (o.runOff further) instead of up to the stock (a left-hand tool leaving past the face)
   const toStock = !o.open && last[1] < o.qStock - 1e-9;
-  if (toStock) chain.push([last[0], o.qStock]);
+  // a neutral tool (o.maxUp under 90°) cannot cut a square shoulder: the end climbs to the stock at the steepest slope it follows
+  const maxUp = o.maxUp === undefined ? 90 : o.maxUp, slope = maxUp < 90 - 1e-9;
+  if (toStock) {
+    const run = slope ? (o.qStock - last[1]) / Math.tan(Math.max(1, maxUp) * Math.PI / 180) : 0;
+    chain.push([last[0] - run, o.qStock]);
+    if (run > 1e-9) warnings.push('The tool cannot cut a square shoulder, so the end of the cut climbs to the stock at ' + fmt(maxUp, 1) + '°, reaching it ' + fmt(run, 1) + ' mm past the last point, at Z' + fmt(last[0] - run, 2) + '.');
+  }
   if (o.open && o.runOff > 0) chain.push([last[0] - o.runOff, last[1]]);
   // the pieces between chain points: k from chain[k] to chain[k+1]; user point i is chain[i + 1]
   const piece = (k) => {
@@ -170,6 +176,15 @@ export function sketchContour(sk, o) {
       const dz = pts[j - 1][0] - pts[j][0], dq = pts[j - 1][1] - pts[j][1];
       const who = g.from !== undefined && g.from < P.length - 1 ? g.from : null;
       if (dz < -1e-6) { if (who !== null) bad.add(who); fail('An arc bulges back toward the face; make its radius bigger or turn it the other way.'); break; }
+      if (dq < -1e-6 && slope) {
+        // a rise toward the chuck: no steeper than a neutral tool's main edge clears
+        const up = dz <= 1e-6 * Math.max(1, Math.abs(dq)) ? 90 : Math.atan2(-dq, dz) * 180 / Math.PI;
+        if (up > maxUp + 0.05) {
+          if (who !== null) bad.add(who);
+          fail('The outline gets bigger toward the chuck ' + (up >= 89.95 ? 'with a square shoulder' : 'at ' + fmt(up, 0) + '°') + ', steeper than the neutral tool follows (' + fmt(maxUp, 1) + '°): its main edge leans toward the chuck. Slope the rise, or use a right-hand tool.');
+          break;
+        }
+      }
       if (dq > 1e-6) {
         if (dz <= 1e-6 * Math.max(1, Math.abs(dq))) {
           if (flat) continue;

@@ -5,6 +5,10 @@
  * chuck (or a bore getting wider deeper in) it can follow, less a few degrees so the edge never
  * rubs. All of them have kr of 90° or more, so they cut square shoulders and can face.
  *
+ * n: the neutral (centre) holder the insert also comes in, [code, kr], with the insert pointing
+ * straight at the work: kr = (180 - eps) / 2, so both edges stand at the same angle and the tool
+ * follows slopes up and down alike, but cannot cut a square shoulder (hand 'N' on Turning).
+ *
  * 'custom' is a ground HSS tool or anything else: its nose radius and trailing edge angle are typed in.
  * No DOM access.
  */
@@ -15,15 +19,15 @@ const T = (code, holder, kr, eps, shape, l, radii, r, extra = {}) => ({ code, ho
 export const TURNING_TOOLS = {
   ccmt06: T('CCMT 0602', 'SCLCR', 95, 80, 'rhombic', 6.4, [0.2, 0.4, 0.8], 0.4, { pos: true }),
   ccmt09: T('CCMT 09T3', 'SCLCR', 95, 80, 'rhombic', 9.7, [0.2, 0.4, 0.8], 0.4, { pos: true }),
-  dcmt07: T('DCMT 0702', 'SDJCR', 93, 55, 'rhombic', 7.75, [0.2, 0.4, 0.8], 0.4, { pos: true }),
-  dcmt11: T('DCMT 11T3', 'SDJCR', 93, 55, 'rhombic', 11.6, [0.2, 0.4, 0.8], 0.4, { pos: true }),
+  dcmt07: T('DCMT 0702', 'SDJCR', 93, 55, 'rhombic', 7.75, [0.2, 0.4, 0.8], 0.4, { pos: true, n: ['SDNCN', 62.5] }),
+  dcmt11: T('DCMT 11T3', 'SDJCR', 93, 55, 'rhombic', 11.6, [0.2, 0.4, 0.8], 0.4, { pos: true, n: ['SDNCN', 62.5] }),
   tcmt11: T('TCMT 1102', 'STGCR', 91, 60, 'triangle', 11, [0.2, 0.4, 0.8], 0.4, { pos: true }),
-  vcmt11: T('VCMT 1103', 'SVJCR', 93, 35, 'rhombic', 11.1, [0.2, 0.4, 0.8], 0.4, { pos: true }),
-  vbmt16: T('VBMT 1604', 'SVJBR', 93, 35, 'rhombic', 16.6, [0.2, 0.4, 0.8], 0.4, { pos: true }),
+  vcmt11: T('VCMT 1103', 'SVJCR', 93, 35, 'rhombic', 11.1, [0.2, 0.4, 0.8], 0.4, { pos: true, n: ['SVVCN', 72.5] }),
+  vbmt16: T('VBMT 1604', 'SVJBR', 93, 35, 'rhombic', 16.6, [0.2, 0.4, 0.8], 0.4, { pos: true, n: ['SVVBN', 72.5] }),
   cnmg12: T('CNMG 1204', 'PCLNR', 95, 80, 'rhombic', 12.9, [0.4, 0.8, 1.2], 0.8),
-  dnmg15: T('DNMG 1504', 'PDJNR', 93, 55, 'rhombic', 15.5, [0.4, 0.8, 1.2], 0.8),
+  dnmg15: T('DNMG 1504', 'PDJNR', 93, 55, 'rhombic', 15.5, [0.4, 0.8, 1.2], 0.8, { n: ['PDNNN', 62.5] }),
   tnmg16: T('TNMG 1604', 'MTJNR', 93, 60, 'triangle', 16.5, [0.4, 0.8, 1.2], 0.8),
-  vnmg16: T('VNMG 1604', 'MVJNR', 93, 35, 'rhombic', 16.6, [0.4, 0.8, 1.2], 0.4),
+  vnmg16: T('VNMG 1604', 'MVJNR', 93, 35, 'rhombic', 16.6, [0.4, 0.8, 1.2], 0.4, { n: ['MVVNN', 72.5] }),
   wnmg08: T('WNMG 0804', 'PWLNR', 95, 80, 'trigon', 8.7, [0.4, 0.8, 1.2], 0.8)
 };
 
@@ -42,10 +46,36 @@ export const BORING_TOOLS = {
 const MARGIN = 5;    // degrees kept clear between the trailing edge and the work
 
 export function toolsFor(side) { return side < 0 ? BORING_TOOLS : TURNING_TOOLS; }
-export function toolOf(p, side) { return p.tool && p.tool !== 'custom' ? toolsFor(side)[p.tool] || null : null; }
+
+/**
+ * A turning tool as its hand holds it: hand 'N' puts the insert in its neutral holder (t.n), which
+ * has its own code and entering angle. Right and left hand keep the catalogue's geometry (a left-hand
+ * holder is the right-hand one mirrored). Boring bars (side -1) have no hand.
+ */
+export function handTool(t, hand, side = 1) {
+  if (!t || side < 0 || hand !== 'N' || !t.n) return t;
+  return { ...t, holder: t.n[0], kr: t.n[1], neutral: true };
+}
+/** Whether the tool comes in a neutral holder (a typed-in tool can be ground either way). */
+export const hasNeutral = (id, side = 1) => side > 0 && (id === 'custom' || !!(TURNING_TOOLS[id] && TURNING_TOOLS[id].n));
+
+export function toolOf(p, side) {
+  const t = p.tool && p.tool !== 'custom' ? toolsFor(side)[p.tool] || null : null;
+  return handTool(t, p.hand, side);
+}
 
 /** The steepest taper down (toward the chuck, or wider deeper in a bore) the tool can follow, degrees. */
 export function downAngleOf(t) { return t.groove ? 90 : Math.max(0, 180 - t.kr - t.eps - MARGIN); }
+
+/**
+ * The steepest rise toward the chuck (a shoulder) the tool can follow, degrees: 90 for a tool whose
+ * main edge stands at 90° or more (a square shoulder), less for a neutral tool, whose main edge leans
+ * toward the chuck. A typed-in neutral tool (custom) is taken as ground the same both ways.
+ */
+export function upAngleOf(t, p = {}) {
+  if (!t) return p.hand === 'N' ? Math.min(90, Number(p.downAngle) || 0) : 90;
+  return t.groove || t.kr >= 90 ? 90 : Math.max(0, t.kr - MARGIN);
+}
 
 /** The options of the tool select. */
 export function toolOptions(side) {
@@ -64,6 +94,11 @@ export function toolNote(t, side, taper = true) {
       (taper ? 'Follows any taper, radius or drop toward the chuck: the path keeps its flat front clear of the part and the face-side corner cuts where the outline falls. Hollows narrower than the insert cannot be reached. ' : '') + 'Keep the depth of cut to about half its width.';
   }
   const d = downAngleOf(t);
+  if (t.neutral) {
+    return (t.pos ? 'Positive' : 'Negative') + ' ' + t.eps + '° ' + t.shape + ' insert on a ' + t.kr + '° neutral ' + t.holder + ' holder, pointing straight in. ' +
+      (taper ? 'Cuts toward the chuck and follows slopes down and back up to ' + d + '° (hollows, balls, vees), but cannot cut a square shoulder: shoulders need a slope, and the end of the cut climbs to the stock at ' + d + '°.' : 'Cannot cut a square shoulder.') +
+      (t.pos ? '' : ' Needs more power than a positive insert: heavy for a small lathe.');
+  }
   return (t.pos ? 'Positive' : 'Negative') + ' ' + t.eps + '° ' + t.shape + ' insert on a ' + t.kr + '° ' + (side < 0 ? 'boring bar' : 'holder') + '. ' +
     (!taper ? '' : d > 0 ? 'Follows tapers ' + (side < 0 ? 'widening deeper in' : 'down toward the chuck') + ' up to ' + d + '°.'
       : 'Cuts square shoulders, but cannot follow a taper ' + (side < 0 ? 'widening deeper in' : 'down toward the chuck') + '.') +
@@ -82,11 +117,23 @@ export function applyTool(p, side) {
   return t;
 }
 
-/** Form edit hook: choosing a tool sets its usual nose radius (and the trailing edge angle shown). */
+/**
+ * Form edit hook: choosing a tool sets its usual nose radius (and the trailing edge angle shown).
+ * Choosing the neutral hand with a tool that has no neutral holder picks one that has, of the same
+ * kind (positive or negative) where there is one.
+ */
 export function toolEdit(values, name, value, side) {
   const next = { ...values, [name]: value };
+  if (name === 'hand' && side > 0 && value === 'N' && !hasNeutral(values.tool, side)) {
+    const cur = TURNING_TOOLS[values.tool], ids = Object.keys(TURNING_TOOLS).filter((k) => TURNING_TOOLS[k].n);
+    return toolEdit(next, 'tool', ids.find((k) => cur && !!TURNING_TOOLS[k].pos === !!cur.pos) || ids[0], side);
+  }
+  if (name === 'hand' && 'downAngle' in values) {
+    const t = handTool(toolsFor(side)[values.tool], value, side);
+    if (t) next.downAngle = String(downAngleOf(t));
+  }
   if (name === 'tool') {
-    const t = toolsFor(side)[value];
+    const t = handTool(toolsFor(side)[value], values.hand, side);
     if (t) {
       if (t.radii.indexOf(Number(values.noseRadius)) === -1) next.noseRadius = String(t.r);
       if ('downAngle' in values) next.downAngle = String(downAngleOf(t));

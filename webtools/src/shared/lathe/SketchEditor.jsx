@@ -11,7 +11,7 @@ import { loadItem, storeItem } from '../storage.js';
  * The drawing: Z across (the face on the right at Z0, the chuck to the left), the diameter upward,
  * the centre line along the bottom, the stock (or the drilled hole) and the chuck jaws drawn in.
  *
- * Props: { side, value (sketch text), stock: { dia, hole, stickout }, maxDown, onChange(text),
+ * Props: { side, value (sketch text), stock: { dia, hole, stickout }, maxDown, maxUp (a neutral tool's steepest rise), onChange(text),
  *          onStock(setting, value) to change stockDia / preBore / stickout from their sizes, onClose }
  */
 const TOOLS = [
@@ -66,7 +66,7 @@ function gridStep(scale) {
   return 100;
 }
 
-export default function SketchEditor({ side = 1, value, stock, maxDown, hand = 'R', onChange, onStock, onClose }) {
+export default function SketchEditor({ side = 1, value, stock, maxDown, maxUp = 90, hand = 'R', onChange, onStock, onClose }) {
   const [sk, setSk] = useState(() => parseSketch(value, side));
   const skRef = useRef(sk);
   const hist = useRef({ undo: [], redo: [] });
@@ -90,7 +90,7 @@ export default function SketchEditor({ side = 1, value, stock, maxDown, hand = '
   const drag = useRef(null);
   const frame = useRef(0);
   const qStock = side > 0 ? stock.dia / 2 : stock.hole / 2;
-  const check = sketchContourHand(sk, { side, qStock: side * qStock, maxDown, hand });
+  const check = sketchContourHand(sk, { side, qStock: side * qStock, maxDown, maxUp, hand });
 
   // ---- changes, with undo
   const typing = useRef(null);                          // { start, revert } while a size is being typed

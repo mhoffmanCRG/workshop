@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Num, Sel, Check, Section, FormContext } from '../components/tool/Fields.jsx';
 import { LATHE_MATERIAL_OPTIONS, INSERTS, speedInfo } from './cutting.js';
-import { catalog, toolNote, grooveHolder } from './inserts.js';
+import { catalog, toolNote, grooveHolder, handTool } from './inserts.js';
 import ToolPicker from './ToolPicker.jsx';
 
 /*
@@ -15,19 +15,20 @@ import ToolPicker from './ToolPicker.jsx';
  * adds as children, so "Set to default" covers them too.
  * tools: 1 (turning) or -1 (boring) shows the indexable tool select (inserts.js); a tool from it sets
  * the nose radius choices and is carbide. custom: children shown only for the "type in" tool (the
- * trailing edge angle).
+ * trailing edge angle). hands: the Hand setting (right, neutral or left holder) as a picture list
+ * ahead of the tool, for Turning.
  */
-export function LatheToolSection({ ctx, feeds = 'turn', dia, info, css = true, nose = true, extra = [], tools = 0, kind = 'turn', taper = true, custom, children }) {
+export function LatheToolSection({ ctx, feeds = 'turn', dia, info, css = true, nose = true, extra = [], tools = 0, kind = 'turn', taper = true, hands = false, custom, children }) {
   const names = [...extra, ...(tools ? ['tool'] : []), 'material', 'insert', 'speedAuto', 'spindleMode', 'rpm', 'surfaceSpeed', 'maxRpm', 'feedRough', 'feedFinish', 'noseRadius'];
   const r = ctx.ok ? ctx.result : ctx.last;
   const isCss = css && ctx.values.spindleMode === 'css';
-  const tool = tools ? catalog(kind, tools)[ctx.values.tool] : null;
+  const tool = tools ? (kind === 'groove' ? catalog(kind, tools)[ctx.values.tool] : handTool(catalog(kind, tools)[ctx.values.tool], ctx.values.hand, tools)) : null;
   const groove = kind === 'groove';
   const radii = tool && !groove ? tool.radii.map(String) : [];
   const nr = String(ctx.values.noseRadius);
   return (
     <Section title="Tool and spindle" names={names}>
-      {tools !== 0 && <ToolPicker side={tools} kind={kind} label={groove ? 'Insert' : tools < 0 ? 'Boring bar' : 'Tool'} />}
+      {tools !== 0 && <ToolPicker side={tools} kind={kind} hands={hands} label={groove ? 'Insert' : tools < 0 ? 'Boring bar' : 'Tool'} />}
       {tool && <p className="hint">{groove
         ? tool.code + ' carbide insert, ' + tool.w + ' mm wide with R' + tool.r + ' corners, in an ' + grooveHolder(tools) + ' holder. ' +
           (tools < 0 ? 'The bar fits bores from about Ø' + tool.minBore + '.' : 'The blade reaches about ' + tool.reach + ' mm deep (parts up to about Ø' + 2 * tool.reach + ').')
@@ -72,7 +73,7 @@ function textOf(rows) {
   }).join('; ');
 }
 
-export function StepsTable({ name = 'steps', side = 1, shape, maxDown = 0, hand = 'R' }) {
+export function StepsTable({ name = 'steps', side = 1, shape, maxDown = 0, maxUp = 90, hand = 'R' }) {
   // a left-hand tool cuts from the chuck end toward the face: the rules on diameters turn round
   const rule = hand === 'L' ? -side : side;
   const f = useContext(FormContext);
@@ -104,7 +105,10 @@ export function StepsTable({ name = 'steps', side = 1, shape, maxDown = 0, hand 
     if (okNums) z -= L;
     // a sudden drop is an undercut; a taper down may be no steeper than the tool follows
     const fall = rule * (d - t) / 2, ang = fall > 1e-9 && L > 0 ? Math.atan2(fall, L) * 180 / Math.PI : 0;
-    const bad = okNums && ((prev !== null && rule * (d - prev) < -1e-9 && maxDown < 90) || ang > maxDown + 1e-6);
+    // a neutral tool (maxUp under 90): no square shoulder up, and a taper up no steeper than it follows
+    const rise = -rule * (d - t) / 2, angUp = rise > 1e-9 && L > 0 ? Math.atan2(rise, L) * 180 / Math.PI : 0;
+    const bad = okNums && ((prev !== null && rule * (d - prev) < -1e-9 && maxDown < 90) || ang > maxDown + 1e-6 ||
+      (maxUp < 90 && ((prev !== null && rule * (d - prev) > 1e-9) || angUp > maxUp + 1e-6)));
     if (okNums) prev = t;
     return { z: okNums ? z : null, bad, missing: !okNums };
   });
@@ -135,7 +139,8 @@ export function StepsTable({ name = 'steps', side = 1, shape, maxDown = 0, hand 
           : side > 0 ? 'A step may not start smaller than the last one ended; to get smaller toward the chuck, taper down (Taper to smaller)'
           : 'A step may not start bigger than the last one ended; to get wider deeper in, taper (Taper to bigger)'}
         {maxDown >= 90 ? '; with this grooving insert a step may also go straight ' + (hand === 'L' ? 'up' : 'down') + ', cut by its other corner.' : maxDown > 0 ? ', no steeper than ' + Math.round(maxDown) + '\u00b0 (what the tool\u2019s trailing edge clears).' : '; this tool cannot follow a taper that way.'}
-        {info.some((q) => q.bad) ? ' Rows in red break that rule.' : ''}
+        {maxUp < 90 ? ' A neutral tool cannot cut a square shoulder: to get bigger toward the chuck, taper up (Taper to bigger) no steeper than ' + Math.round(maxUp * 10) / 10 + '\u00b0; the end of the cut climbs to the stock at that slope.' : ''}
+        {info.some((q) => q.bad) ? ' Rows in red break ' + (maxUp < 90 ? 'these rules.' : 'that rule.') : ''}
       </p>
     </div>
   );

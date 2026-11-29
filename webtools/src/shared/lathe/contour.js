@@ -52,13 +52,29 @@ export function buildContour(o) {
     if (next && Math.abs(q(next.dA) - q(st.dB)) > 1e-9) pts.push([z, q(next.dA)]);
   });
   const qLast = pts[pts.length - 1][1];
+  // a neutral tool (o.maxUp under 90°) cannot cut a square shoulder: the end of the cut climbs to the stock at the steepest slope it follows
+  const maxUp = o.maxUp === undefined ? 90 : o.maxUp, slope = maxUp < 90 - 1e-9;
   // open: the outline runs off the end (o.runOff further) instead of up to the stock: a left-hand tool leaving past the face
-  if (o.open) { if (o.runOff > 0) pts.push([z - o.runOff, qLast]); } else if (qLast < o.qStock - 1e-9) pts.push([z, o.qStock]);
+  if (o.open) { if (o.runOff > 0) pts.push([z - o.runOff, qLast]); } else if (qLast < o.qStock - 1e-9) {
+    const run = slope ? (o.qStock - qLast) / Math.tan(Math.max(1, maxUp) * Math.PI / 180) : 0;
+    pts.push([z - run, o.qStock]);
+    if (run > 1e-9) warnings.push('The tool cannot cut a square shoulder, so the end of the cut climbs to the stock at ' + fmt(maxUp, 1) + '°, reaching it ' + fmt(run, 1) + ' mm past the end, at Z' + fmt(z - run, 2) + '.');
+  }
   // q may not fall going deeper, except along a taper the tool's trailing edge can follow
   // 90° or more: a flat-fronted (grooving) tool, which may also drop straight down, its face-side corner cutting
   const maxDown = o.maxDown || 0, flat = maxDown >= 90;
   for (let i = 1; i < pts.length; i++) {
     const dq = pts[i - 1][1] - pts[i][1], dz = pts[i - 1][0] - pts[i][0];
+    if (dq < -1e-9 && slope) {
+      // a rise toward the chuck: no steeper than the main edge clears
+      const up = dz <= 1e-9 ? 90 : Math.atan2(-dq, dz) * 180 / Math.PI;
+      if (up > maxUp + 1e-6) {
+        errors.push((s > 0 ? 'A step gets bigger toward the chuck ' + (up >= 90 - 1e-9 ? 'with a square shoulder' : 'at ' + fmt(up, 1) + '°') : 'The bore narrows going deeper in ' + (up >= 90 - 1e-9 ? 'with a square shoulder' : 'at ' + fmt(up, 1) + '°')) +
+          ', steeper than the neutral tool can follow (' + fmt(maxUp, 1) + '°): its main edge leans toward the chuck. Make the rise a taper (a short step with Taper to), or use a right-hand tool.');
+        break;
+      }
+      continue;
+    }
     if (dq <= 1e-9) continue;
     if (dz <= 1e-9) {
       if (flat) continue;

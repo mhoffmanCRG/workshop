@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FormContext } from '../components/tool/Fields.jsx';
-import { catalog, insertParts, downAngleOf, grooveParts, grooveHolder } from './inserts.js';
+import { catalog, downAngleOf, grooveParts, grooveHolder, handParts, handTool, hasNeutral } from './inserts.js';
 import { toolShape } from './cutting.js';
 
 /*
@@ -15,7 +15,16 @@ import { toolShape } from './cutting.js';
  * inserts, a tool typed in), so there are two controls: a picture list of the groups (each shown by
  * its first tool) and the picture list of the tools in the chosen one. Both work the one setting; choosing a group picks the tool last used in
  * it, or its first. The grooving and parting inserts are one group, so there the list stands alone.
+ *
+ * hands (Turning): a third picture list ahead of them, the Hand setting: a right-hand holder (..R),
+ * a neutral one (..N, the insert pointing straight in) or a left-hand one (..L). The tool lists and
+ * their pictures follow it; with a neutral holder only the inserts that come in one are listed.
  */
+const HANDS = [
+  ['R', 'Right hand (..R)', 'Cuts toward the chuck; square shoulders, faces'],
+  ['N', 'Neutral (..N)', 'Points straight in: follows slopes down and back up, no square shoulders'],
+  ['L', 'Left hand (..L)', 'Cuts toward the face, from a relief groove at the chuck end']
+];
 
 // [key, label, test(tool)] in the order shown; 'custom' is the tool typed in
 function groupsFor(side, kind) {
@@ -28,26 +37,27 @@ function groupsFor(side, kind) {
   ];
 }
 
-// the picture: holder and insert, cropped to the business end
-export function ToolIcon({ id, side, kind = 'turn', w = 52, h = 38 }) {
-  const t = catalog(kind, side)[id];
+// the picture: holder and insert, cropped to the business end; hand 'L' mirrors a turning tool, 'N' puts it in its neutral holder
+export function ToolIcon({ id, side, kind = 'turn', hand = 'R', w = 52, h = 38 }) {
+  const t = kind === 'groove' ? catalog(kind, side)[id] : handTool(catalog(kind, side)[id], hand, side);
+  const flip = (pts) => (hand === 'L' && side > 0 ? pts.map(([z, r]) => [-z, r]) : pts);
   const parts = kind === 'groove'
     ? (t ? grooveParts(t, 'left', side) : { outline: toolShape('blade', { w: 2.5, h: 14, side }), insert: null })
-    : t ? insertParts(t, t.r, side, Math.max(t.minBar || 10, 10))
-      : { outline: side < 0 ? toolShape('bore', { bar: 10 }) : toolShape('turn', { down: 30 }), insert: null };
+    : t ? handParts(t, t.r, side, Math.max(t.minBar || 10, 10), hand)
+      : { outline: side < 0 ? toolShape('bore', { bar: 10 }) : flip(toolShape('turn', { down: 30, neutral: hand === 'N' })), insert: null };
   // cropped a little past the insert: the bar's length, the shank's height
   const insR = parts.insert ? Math.max(...parts.insert.map((q) => Math.abs(q[1]))) : 12;
   const reach = kind === 'groove' ? insR + 6 : side < 0 ? 22 : insR + 4;
   const clip = (pts) => pts.map(([z, r]) => [Math.min(z, reach), side < 0 ? Math.max(r, -reach) : Math.min(r, reach)]);
   const out = clip(parts.outline), ins = parts.insert ? clip(parts.insert) : null;
-  const zs = out.map((q) => q[0]).concat([-6]), rs = out.map((q) => q[1]).concat([0]);
+  const zs = out.map((q) => q[0]).concat([hand === 'L' && side > 0 ? 6 : -6]), rs = out.map((q) => q[1]).concat([0]);
   const pad = 2, x0 = Math.min(...zs) - pad, x1 = Math.max(...zs) + pad, y0 = Math.min(...rs) - pad, y1 = Math.max(...rs) + pad;
   const pts = (a) => a.map(([z, r]) => z.toFixed(2) + ',' + r.toFixed(2)).join(' ');
   const sw = Math.max(x1 - x0, y1 - y0) / 60;
   return (
     <svg className="tool-icon" width={w} height={h} viewBox={x0 + ' ' + y0 + ' ' + (x1 - x0) + ' ' + (y1 - y0)} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       {/* the cut surface the tip runs along, and the face it turns up */}
-      <path d={'M' + x0 + ' 0H0'} className="tool-icon-work" strokeWidth={sw * 1.4} />
+      <path d={hand === 'L' && side > 0 ? 'M' + x1 + ' 0H0' : 'M' + x0 + ' 0H0'} className="tool-icon-work" strokeWidth={sw * 1.4} />
       <polygon points={pts(out)} className="tool-icon-holder" strokeWidth={sw} />
       {ins && <polygon points={pts(ins)} className="tool-icon-insert" strokeWidth={sw} />}
       <circle cx="0" cy="0" r={sw * 2} className="tool-icon-tip" />
@@ -55,17 +65,19 @@ export function ToolIcon({ id, side, kind = 'turn', w = 52, h = 38 }) {
   );
 }
 
-function describe(id, side, kind) {
-  const t = catalog(kind, side)[id];
+function describe(id, side, kind, hand = 'R') {
+  const t = kind === 'groove' ? catalog(kind, side)[id] : handTool(catalog(kind, side)[id], hand, side);
   if (kind === 'groove') {
     if (!t) return { title: 'Other blade', sub: 'Type in the blade width' };
     return { title: t.code + ' · ' + grooveHolder(side), sub: t.w + ' mm wide, R' + t.r + ' corners, ' + (side < 0 ? 'bores from about Ø' + t.minBore : 'reaches about ' + t.reach + ' mm') };
   }
-  if (!t) return { title: side < 0 ? 'Other boring bar' : 'HSS or other tool', sub: 'Type in the nose radius and trailing edge' };
+  if (!t) return { title: side < 0 ? 'Other boring bar' : hand === 'N' ? 'HSS or other, ground neutral' : 'HSS or other tool', sub: hand === 'N' ? 'Type in the nose radius and the edge angle, the same both ways' : 'Type in the nose radius and trailing edge' };
   if (t.groove) return { title: t.code + ' · MGEHR', sub: 'grooving, ' + t.w + ' mm wide, R' + t.r + ', profiles both ways' };
   const d = downAngleOf(t);
+  const holder = hand === 'L' && side > 0 ? t.holder.replace(/R$/, 'L') : t.holder;
+  if (t.neutral) return { title: t.code + ' · ' + holder, sub: t.eps + '° ' + (t.pos ? 'positive' : 'negative') + ', ' + t.kr + '° neutral, slopes to ' + d + '° both ways' };
   return {
-    title: t.code + ' · ' + (side < 0 ? 'S..-' : '') + t.holder,
+    title: t.code + ' · ' + (side < 0 ? 'S..-' : '') + holder,
     sub: t.eps + '° ' + (t.pos ? 'positive' : 'negative') + ', ' + t.kr + '° ' + (side < 0 ? 'bar' : 'holder') + (d > 0 ? ', tapers to ' + d + '°' : ', no taper down')
   };
 }
@@ -143,12 +155,15 @@ function PicList({ id, label, items, value, onPick }) {
   );
 }
 
-export default function ToolPicker({ name = 'tool', side = 1, kind = 'turn', label = 'Tool' }) {
+export default function ToolPicker({ name = 'tool', side = 1, kind = 'turn', label = 'Tool', hands = false }) {
   const f = useContext(FormContext);
-  const all = catalog(kind, side), groups = groupsFor(side, kind);
+  const all = catalog(kind, side), hand = hands && side > 0 && kind !== 'groove' ? f.values.hand || 'R' : 'R';
+  // with a neutral holder: only the tools that come in one, and only the groups that have any
+  const usable = (id) => hand !== 'N' || hasNeutral(id, side);
+  const groups = groupsFor(side, kind) && groupsFor(side, kind).filter((g) => g[0] === 'custom' || Object.keys(all).some((id) => usable(id) && g[2](all[id])));
   const value = f.values[name];
   const groupOf = (id) => (!groups ? null : !all[id] ? 'custom' : (groups.find((g) => g[2] && g[2](all[id])) || groups[0])[0]);
-  const inGroup = (g) => (g === 'custom' ? ['custom'] : Object.keys(all).filter((id) => groupOf(id) === g));
+  const inGroup = (g) => (g === 'custom' ? ['custom'] : Object.keys(all).filter((id) => usable(id) && groupOf(id) === g));
   const group = groupOf(value);
   const ids = groups ? inGroup(group) : Object.keys(all).concat(['custom']);
   // the tool last used in each group, so going to another group and back keeps it
@@ -159,16 +174,22 @@ export default function ToolPicker({ name = 'tool', side = 1, kind = 'turn', lab
     f.edit(name, mine.indexOf(lastIn.current[g]) >= 0 ? lastIn.current[g] : mine[0]);
   }
   const toolItem = (id) => {
-    const d = describe(id, side, kind);
-    return { id, title: d.title, sub: d.sub, short: d.title.split(' · ')[0], icon: (w, h) => <ToolIcon id={id} side={side} kind={kind} w={w} h={h} /> };
+    const d = describe(id, side, kind, hand);
+    return { id, title: d.title, sub: d.sub, short: d.title.split(' · ')[0], icon: (w, h) => <ToolIcon id={id} side={side} kind={kind} hand={hand} w={w} h={h} /> };
   };
+  // each hand shown with the chosen tool in it, or (one with no neutral holder) a DCMT
+  const handShown = (k) => (k !== 'N' || hasNeutral(value, side) ? value : 'dcmt07');
   return (
     <>
+      {hands && side > 0 && kind !== 'groove' && (
+        <PicList id="hand" label="Hand" value={hand} onPick={(k) => f.edit('hand', k)}
+          items={HANDS.map(([k, title, sub]) => ({ id: k, title, sub, short: title.split(' (')[0], icon: (w, h) => <ToolIcon id={handShown(k)} side={side} kind={kind} hand={k} w={w} h={h} /> }))} />
+      )}
       {groups && (
         <PicList id={name + '-group'} label={side < 0 ? 'Bar type' : 'Tool type'} value={group} onPick={pickGroup}
           items={groups.map(([k, title, , sub]) => {
             const first = inGroup(k)[0];        // a group is shown by its first tool
-            return { id: k, title, sub, icon: (w, h) => <ToolIcon id={first} side={side} kind={kind} w={w} h={h} /> };
+            return { id: k, title, sub, icon: (w, h) => <ToolIcon id={first} side={side} kind={kind} hand={hand} w={w} h={h} /> };
           })} />
       )}
       {group !== 'custom' && <PicList id={name} label={label} value={value} onPick={(id) => f.edit(name, id)} items={ids.map(toolItem)} />}
