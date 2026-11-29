@@ -10,6 +10,9 @@ import SetupDialog from './components/SetupDialog.jsx';
 import TimeCalc from './components/TimeCalc.jsx';
 import MachineFollow from './components/MachineFollow.jsx';
 import { useMachineProgram } from '../../shared/linuxcnc/index.js';
+import { forController } from '../../shared/gcode/dialect.js';
+import { useOnControllerChange } from '../../shared/controller.js';
+import ControllerPicker from '../../shared/components/ControllerPicker.jsx';
 
 const TIME_KEY = 'keyway-show-time';
 const SHOW_KEY = 'keyway-show';
@@ -95,7 +98,7 @@ export default function App() {
     const p = toParams(valuesRef.current);
     storeItem(STORE_KEY, JSON.stringify(p));
     e.stopPlayback();
-    const r = KEYWAY.generate(p);
+    const r = forController(KEYWAY.generate(p));
     const ok = !r.errors.length;
     // while the depth per stroke comes from the material, show it in its (locked) box
     if (r.params.docAuto && isFinite(r.params.doc) && valuesRef.current.doc !== String(r.params.doc)) {
@@ -113,6 +116,9 @@ export default function App() {
     setResult(r);
     refreshRef.current();
   }, [commit]);
+
+  // a different control (LinuxCNC / GRBL) means different G-code
+  useOnControllerChange(update);
 
   const schedule = useCallback(() => {
     clearTimeout(timer.current);
@@ -387,6 +393,7 @@ export default function App() {
           <div className="output">
             <div className="toolbar">
               <h2>G-code</h2>
+              <ControllerPicker />
               <input type="text" aria-label="File name" spellCheck={false} value={fileName}
                 onChange={(e) => { setFileName(e.target.value); fileNameEdited.current = e.target.value.trim() !== ''; }} />
               <button type="button" disabled={!ok} onClick={download}>Download</button>

@@ -1,0 +1,3 @@
+/* shared/components/ControllerPicker.jsx, in the G-code box's toolbar */
+.controller-pick { display: inline-flex; align-items: center; gap: 6px; min-height: 0; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.controller-pick select { width: auto; margin-left: 0; padding-top: 3px; padding-bottom: 3px; font-size: 13px; }

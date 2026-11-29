@@ -3,6 +3,7 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { startMachine, setBlocked } from './linuxcnc/machine.js';
 import { installMock } from './linuxcnc/mock.js';
 import { getMachineKind, unsuitable } from './machineKind.js';
+import { controllerProblem } from './controller.js';
 import { toolById } from '../tools.js';
 import './theme.css';
 
@@ -25,11 +26,18 @@ export function mount(element, name, toolId) {
   const reason = toolId && m.from === 'linuxcnc' ? unsuitable(toolById(toolId), m) : '';
   setBlocked(reason);
   startMachine();
+  // in a normal browser the G-code is for GRBL by default, which cannot run every tool's output
+  const ctlReason = !reason && toolId ? controllerProblem(toolById(toolId)) : '';
   createRoot(document.getElementById('root')).render(
     <ErrorBoundary name={name}>
       {reason && (
         <p className="machine-mismatch" role="alert">
           {reason} You can work out the G-code here, but it will not be sent to LinuxCNC.
+        </p>
+      )}
+      {ctlReason && (
+        <p className="machine-mismatch" role="alert">
+          {ctlReason} Switch the G-code to LinuxCNC (next to the G-code box) to use this page.
         </p>
       )}
       {element}

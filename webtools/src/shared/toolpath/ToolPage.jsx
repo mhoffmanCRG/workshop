@@ -7,6 +7,9 @@ import Tiles from '../components/tool/Tiles.jsx';
 import { SetupDialog, TimeCalc } from './fields.jsx';
 import MachineFollow from './MachineFollow.jsx';
 import { useMachineProgram } from '../linuxcnc/index.js';
+import { forController } from '../gcode/dialect.js';
+import { useOnControllerChange } from '../controller.js';
+import ControllerPicker from '../components/ControllerPicker.jsx';
 
 /*
  * The whole page of a toolpath tool (the milling pages, and the lathe pages through shared/lathe): settings column,
@@ -69,7 +72,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
     storeItem(params.storeKey, JSON.stringify(p));
     e.stopPlayback();
     let r;
-    try { r = op.generate(p); } catch (err) {
+    try { r = forController(op.generate(p)); } catch (err) {
       console.error('Generator failed:', err);
       r = { params: p, errors: ['Could not work out the toolpath (' + err.message + '). Change a setting, or set everything to default.'], warnings: [], gcode: '' };
     }
@@ -93,6 +96,9 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
     setResult(r);
     refreshRef.current();
   }, [commit, op, params]);
+
+  // a different control (LinuxCNC / GRBL) means different G-code
+  useOnControllerChange(update);
 
   const schedule = useCallback(() => {
     clearTimeout(timer.current);
@@ -311,6 +317,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
           <div className="output">
             <div className="toolbar">
               <h2>G-code</h2>
+              <ControllerPicker />
               <input type="text" aria-label="File name" spellCheck={false} value={fileName}
                 onChange={(e) => { setFileName(e.target.value); fileNameEdited.current = e.target.value.trim() !== ''; }} />
               <button type="button" disabled={!ok} onClick={download}>Download</button>
