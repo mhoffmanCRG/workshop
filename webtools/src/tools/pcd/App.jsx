@@ -222,8 +222,7 @@ export default function App() {
   useMachineProgram({
     gcode: ok ? result.gcode : '',
     fileName: ok ? currentFileName() : '',
-    hint: 'Send loads this G-code into AXIS. The preview and drawings then follow the machine while it runs.',
-    follow: true
+    hint: 'Send loads this G-code into AXIS. The preview and drawings then follow the machine while it runs.'
   });
 
   function onTile(id) {

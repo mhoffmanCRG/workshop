@@ -1,0 +1,25 @@
+/* shared/components/MessagesPanel.jsx: the warnings indicator and the list it opens */
+.mh-btn.mh-msgs { width: auto; min-width: 30px; padding: 0 7px; }
+.mh-btn.mh-msgs.warn { color: var(--warn-line); border-color: var(--warn-line); background: var(--warn-bg); }
+.mh-btn.mh-msgs.bad { color: var(--error-line); border-color: var(--error-line); background: var(--error-bg); }
+.mh-count { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.messages-panel {
+  position: fixed; z-index: 70;
+  top: calc(var(--machine-bar, 0px) + 6px); left: 12px;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - var(--machine-bar, 0px) - 24px);
+  display: flex; flex-direction: column;
+  color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .35);
+}
+.messages-panel:focus { outline: none; }
+.messages-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px 12px; font-size: 13px; }
+.messages-panel-head strong { margin-right: auto; }
+.messages-panel-close { width: 26px; height: 26px; padding: 0; font-size: 18px; line-height: 1; background: transparent; color: var(--muted); border: 1px solid transparent; }
+.messages-panel-close:hover { color: var(--text); border-color: var(--line); }
+.messages-panel-list { display: grid; gap: 6px; padding: 0 10px 10px; overflow-y: auto; }
+.mp-msg { margin: 0; padding: 7px 10px; border-left: 4px solid; border-radius: 4px; font-size: 13px; line-height: 1.4; }
+.mp-msg.warn { background: var(--warn-bg); border-color: var(--warn-line); }
+.mp-msg.error { background: var(--error-bg); border-color: var(--error-line); }

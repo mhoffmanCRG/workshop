@@ -12,7 +12,7 @@ Pages served from the same origin as URL can talk to LinuxCNC:
       cmd "status"  resend the full status (the page asks once its listener is set up)
       cmd "ui"     {controls, state, stateClass, dro, canSend, canRun, ...}  what the
                    toolbar's machine section shows (no reply); controls lists the buttons
-                   the page uses (send, run, pause, stop, follow); they call
+                   the page uses (send, run, pause, stop, messages); they call
                    window.linuxcncToolbar(action, arg) on the page
     In the web app this is all handled by webtools/src/shared/linuxcnc, which every page loads.
     Before any page script runs, window.linuxcncMachine is set to {kind, axes} from the INI
@@ -331,12 +331,12 @@ class MachineBar(Gtk.Box):
         self.dro = Gtk.Label()
         self.dro.get_style_context().add_class("dro")
 
-        # Symbolic theme icons, which GTK recolours to the button text (the dark theme in dark_gtk.css);
-        # the GRBL header in the page uses matching icons (webtools/src/shared/buttonIcons.jsx).
+        # Icon-only buttons, the name in the tooltip. Symbolic theme icons, which GTK recolours to the
+        # button text (the dark theme in dark_gtk.css); the panel in the page uses matching icons
+        # (webtools/src/shared/buttonIcons.jsx).
         def button(text, action, icon, css=None):
-            b = Gtk.Button.new_with_label(text)
-            b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
-            b.set_always_show_image(True)
+            b = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            b.set_tooltip_text(text)
             b.connect("clicked", lambda *_: self.call(action))
             if css:
                 b.get_style_context().add_class(css)
@@ -345,16 +345,22 @@ class MachineBar(Gtk.Box):
         self.run = button("Cycle start", "run", "media-playback-start-symbolic")
         self.pause = button("Pause", "pause", "media-playback-pause-symbolic")
         self.stop = button("Stop", "stop", "media-playback-stop-symbolic", "danger")
+        self.paused = False
 
-        self.follow = Gtk.CheckButton.new_with_label("Show machine")
-        self.follow.set_tooltip_text("Show the machine in the preview")
-        self.follow_id = self.follow.connect("toggled", lambda b: self.call("follow", b.get_active()))
+        # the page's warnings and errors: triangle and count, red for errors; opens the list in the page
+        self.msgs = Gtk.Button.new_with_label("")
+        self.msgs.set_image(Gtk.Image.new_from_icon_name("dialog-warning-symbolic", Gtk.IconSize.BUTTON))
+        self.msgs.set_always_show_image(True)
+        self.msgs.connect("clicked", lambda *_: self.call("messages"))
+        self.msgs.set_tooltip_text("No warnings")
+        self.msgs.set_sensitive(False)
+        self.msgs_key = None
 
         self.info = Gtk.Label(xalign=0)
         self.info.set_ellipsize(Pango.EllipsizeMode.END)
         self.info.get_style_context().add_class("info")
 
-        for w in (self.state, self.dro, self.send, self.run, self.pause, self.stop, self.follow):
+        for w in (self.state, self.dro, self.send, self.run, self.pause, self.stop, self.msgs):
             self.pack_start(w, False, False, 0)
         self.pack_start(self.info, True, True, 0)
         for w in self.get_children():
@@ -384,22 +390,40 @@ class MachineBar(Gtk.Box):
 
         # only the controls the page uses (the landing page has no G-code to send); all if it doesn't say
         controls = ui.get("controls")
-        used = set(controls) if isinstance(controls, list) else {"send", "run", "pause", "stop", "follow"}
+        used = set(controls) if isinstance(controls, list) else {"send", "run", "pause", "stop"}
         for key, w in (("send", self.send), ("run", self.run), ("pause", self.pause),
-                       ("stop", self.stop), ("follow", self.follow)):
+                       ("stop", self.stop), ("messages", self.msgs)):
             w.set_visible(key in used)
+
+        msgs = ui.get("messages") or {}
+        ne, nw = int(msgs.get("errors") or 0), int(msgs.get("warnings") or 0)
+        if (ne, nw) != self.msgs_key:
+            self.msgs_key = (ne, nw)
+            parts = [("%d error%s" % (ne, "" if ne == 1 else "s")) if ne else "",
+                     ("%d warning%s" % (nw, "" if nw == 1 else "s")) if nw else ""]
+            summary = ", ".join(x for x in parts if x) or "No warnings"
+            self.msgs.set_label(str(ne + nw) if ne + nw else "")
+            self.msgs.set_image(Gtk.Image.new_from_icon_name(
+                "dialog-error-symbolic" if ne else "dialog-warning-symbolic", Gtk.IconSize.BUTTON))
+            self.msgs.set_sensitive(ne + nw > 0)
+            self.msgs.set_tooltip_text(summary + ("\nClick to show them" if ne + nw else ""))
+            ctx = self.msgs.get_style_context()
+            for c in ("msg-warn", "msg-bad"):
+                ctx.remove_class(c)
+            if ne or nw:
+                ctx.add_class("msg-bad" if ne else "msg-warn")
 
         self.send.set_sensitive(bool(ui.get("canSend")))
         self.run.set_sensitive(bool(ui.get("canRun")))
-        self.run.set_tooltip_text(ui.get("runTitle") or None)
+        # the name, and why it is greyed out if it is
+        self.run.set_tooltip_text("Cycle start" + ("\n" + ui["runTitle"] if ui.get("runTitle") else ""))
         self.pause.set_sensitive(bool(ui.get("canPause")))
         paused = bool(ui.get("paused"))
-        if self.pause.get_label() != ("Resume" if paused else "Pause"):
-            self.pause.set_label("Resume" if paused else "Pause")
+        if paused != self.paused:
+            self.paused = paused
+            self.pause.set_tooltip_text("Resume" if paused else "Pause")
             self.pause.set_image(Gtk.Image.new_from_icon_name(
                 "media-playback-start-symbolic" if paused else "media-playback-pause-symbolic", Gtk.IconSize.BUTTON))
-        with self.follow.handler_block(self.follow_id):
-            self.follow.set_active(bool(ui.get("follow")))
         info = ui.get("info") or ""
         self.info.set_text(info)
         self.info.set_tooltip_text(info or None)

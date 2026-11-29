@@ -18,11 +18,10 @@ export function useMachine(selector = (m) => m) {
  * for it while the component is mounted. gcode may be empty (nothing valid yet: Send is greyed).
  *   fileName  name it is saved under in PROGRAM_PREFIX
  *   hint      toolbar text until the first message (defaults to SEND_HINT)
- *   follow    true if the tool draws the machine's live position (adds "Show machine")
  */
-export function useMachineProgram({ gcode, fileName, hint, follow = false }) {
+export function useMachineProgram({ gcode, fileName, hint }) {
   useEffect(() => {
-    setProgram({ gcode: gcode || '', fileName: fileName || '', hint: hint || '', follow: !!follow });
-  }, [gcode, fileName, hint, follow]);
+    setProgram({ gcode: gcode || '', fileName: fileName || '', hint: hint || '' });
+  }, [gcode, fileName, hint]);
   useEffect(() => () => setProgram(null), []);
 }

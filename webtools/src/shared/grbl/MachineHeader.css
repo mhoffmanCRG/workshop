@@ -1,4 +1,4 @@
-/* shared/grbl/MachineHeader.jsx: the GRBL machine header across the top of every page */
+/* shared/grbl/MachineHeader.jsx: the machine panel across the top of every page in a normal browser */
 .machine-header {
   position: sticky; top: 0; z-index: 60;
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
@@ -18,13 +18,14 @@
 .mh-state.bad { color: var(--error-line); border-color: var(--error-line); }
 .mh-dro { display: inline-flex; gap: 12px; font: 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mh-dro b { margin-right: 4px; font-weight: 500; color: var(--muted); }
-.mh-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; font-size: 13px; font-weight: 600; background: transparent; color: var(--accent); border: 1px solid var(--line); white-space: nowrap; }
+.mh-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 30px; height: 26px; padding: 0; font-size: 13px; font-weight: 600; background: transparent; color: var(--accent); border: 1px solid var(--line); white-space: nowrap; }
 .mh-btn:hover:not(:disabled) { border-color: var(--accent); }
+a.mh-btn { box-sizing: border-box; border-radius: 6px; text-decoration: none; }
 .mh-btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .mh-btn.danger { color: var(--error-line); }
 .mh-btn.danger:hover { border-color: var(--error-line); }
 .mh-btn.quiet { color: var(--muted); }
-.mh-follow { display: inline-flex; align-items: center; gap: 5px; min-height: 0; white-space: nowrap; }
-.mh-follow input { margin: 0; }
 .mh-info { flex: 1 1 200px; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mh-btn .btn-icon { flex: none; }
+.mh-btn:disabled { opacity: .4; cursor: not-allowed; }
+.machine-header.offline .mh-dro { color: var(--muted); }

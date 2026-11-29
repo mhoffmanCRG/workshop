@@ -9,7 +9,7 @@
  */
 export {
   isRunning, stateLabel, droEntries, programLoaded, getMachine, subscribeMachine,
-  sendProgram, runProgram, pauseOrResume, stopMachine, setFollow, SEND_HINT,
+  sendProgram, runProgram, pauseOrResume, stopMachine, SEND_HINT,
   toolbarUi, targetLabel, grblConnect, grblDisconnect, grblUnlock, grblHome
 } from './machine.js';
 export { useMachine, useMachineProgram } from './react.js';

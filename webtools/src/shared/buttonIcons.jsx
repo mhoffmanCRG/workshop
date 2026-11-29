@@ -32,14 +32,24 @@ export function SendIcon() {
   return <Svg><path d="M14.5 1.5l-13 5.5 5 2 2 5z" /><path d="M14.5 1.5l-8 7.5" /></Svg>;
 }
 
-/** Home the machine */
+/** Back to the tools page (the house, like AXIS's go-home) */
 export function HomeIcon() {
   return <Svg><path d="M2 7.5L8 2l6 5.5" /><path d="M3.5 6.5v7h3.5v-4h2v4h3.5v-7" /></Svg>;
+}
+
+/** Home the machine's axes ($H): a target with its centre mark */
+export function HomingIcon() {
+  return <Svg><circle cx="8" cy="8" r="5" /><path d="M8 1v3M8 12v3M1 8h3M12 8h3" /><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" /></Svg>;
 }
 
 /** Unlock an alarm: an open padlock */
 export function UnlockIcon() {
   return <Svg><rect x="3" y="7.5" width="10" height="7" rx="1" /><path d="M5.5 7.5V5a2.5 2.5 0 0 1 4.9-.7" /></Svg>;
+}
+
+/** Warnings and errors: a triangle with an exclamation mark (dialog-warning) */
+export function WarnIcon() {
+  return <Svg><path d="M8 1.8l6.6 11.7H1.4z" /><path d="M8 6v3.6" /><circle cx="8" cy="11.6" r=".6" fill="currentColor" stroke="none" /></Svg>;
 }
 
 /** Connect over USB: a plug */

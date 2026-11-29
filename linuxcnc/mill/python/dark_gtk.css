@@ -58,6 +58,9 @@ notebook > header tab:checked { color: #e4e9f0; box-shadow: inset 0 -2px #5b9bf5
 .info { font-family: monospace; color: #9aa5b5; }
 button.danger { color: #e0584c; }
 button.danger:hover { border-color: #e0584c; }
+/* the page's warnings indicator in the Tools tab toolbar (web_tab.py) */
+button.msg-warn { background-color: #3a3112; border-color: #c79a1a; color: #e4e9f0; }
+button.msg-bad { background-color: #42201d; border-color: #e0584c; color: #e4e9f0; }
 
 /* Tools tab: run progress line under the toolbar (web_tab.py RunProgress). */
 progressbar.run-progress trough { min-height: 4px; background-color: #1b2129; border: none; border-radius: 0; }

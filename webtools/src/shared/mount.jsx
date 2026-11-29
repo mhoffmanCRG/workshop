@@ -4,6 +4,7 @@ import { startMachine, setBlocked } from './linuxcnc/machine.js';
 import { installMock } from './linuxcnc/mock.js';
 import { installMock as installGrblMock } from './grbl/mock.js';
 import MachineHeader from './grbl/MachineHeader.jsx';
+import MessagesPanel from './components/MessagesPanel.jsx';
 import { getMachineKind, unsuitable } from './machineKind.js';
 import { controllerProblem } from './controller.js';
 import { toolById } from '../tools.js';
@@ -34,7 +35,8 @@ export function mount(element, name, toolId) {
   const ctlReason = !reason && toolId ? controllerProblem(toolById(toolId)) : '';
   createRoot(document.getElementById('root')).render(
     <ErrorBoundary name={name}>
-      <MachineHeader />
+      <MachineHeader home={!toolId} />
+      <MessagesPanel />
       {reason && (
         <p className="machine-mismatch" role="alert">
           {reason} You can work out the G-code here, but it will not be sent to LinuxCNC.

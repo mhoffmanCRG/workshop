@@ -167,13 +167,12 @@ export default function App() {
 
   const ok = !!(result && !result.errors.length);
 
-  // Offer the G-code to LinuxCNC (inside the AXIS Tools tab): the toolbar gets Send and Cycle start
-  // for it, and "Show machine", which MachineFollow draws.
+  // Offer the G-code to the machine (LinuxCNC in the AXIS Tools tab, or GRBL): the machine header gets
+  // Send and Cycle start for it. MachineFollow draws the machine while it is connected.
   useMachineProgram({
     gcode: ok ? result.gcode : '',
     fileName: ok ? currentFileName() : '',
-    hint: 'Send loads this G-code into AXIS. The preview and drawings then follow the machine while it runs.',
-    follow: true
+    hint: 'Send loads this G-code into AXIS. The preview and drawings then follow the machine while it runs.'
   });
 
   function onTile(id) {

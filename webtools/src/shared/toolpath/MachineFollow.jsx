@@ -26,7 +26,8 @@ export default function MachineFollow({ engineRef, refreshRef, axes = 'XYZ' }) {
 
     function follow() {
       const m = getMachine(), e = engineRef.current, st = m.status;
-      if (!e || !m.available) return;
+      if (!e) return;
+      if (!m.available) { if (showing) { showing = false; e.stopPlayback(); } return; }   // disconnected: clear it
       // a program starting on the machine takes over the preview from the simulation
       if (st && !st.error) {
         const now = isRunning(st);
@@ -35,7 +36,7 @@ export default function MachineFollow({ engineRef, refreshRef, axes = 'XYZ' }) {
       }
       if (e.play.active) return;                       // the user is scrubbing the simulation
       const r = e.result;
-      const ok = m.follow && st && st.pos && !st.error && r && r.gcode;
+      const ok = st && st.pos && !st.error && r && r.gcode;
       if (!ok) { if (showing) { showing = false; e.stopPlayback(); } return; }
       const pos = st.pos;
       if (axes.split('').some((a) => pos[a] === undefined)) return;

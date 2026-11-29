@@ -4,8 +4,8 @@
  *
  * It keeps the machine status and drives the machine header on every page: state, DRO, Pause/Resume
  * and Stop are always there. A tool that makes G-code registers it with setProgram() (or the
- * useMachineProgram hook) and the header gains Send and Cycle start for it, plus the "Show machine"
- * switch if the tool can draw the machine's position.
+ * useMachineProgram hook) and the header gains Send and Cycle start for it. Pages that draw the
+ * machine's position do so whenever it is connected.
  *
  * Two machines, one set of commands:
  *   LinuxCNC  inside the AXIS Tools tab, through bridge.js; the header is the tab's GTK toolbar
@@ -14,6 +14,7 @@
  */
 import { connect, request, showToolbar } from './bridge.js';
 import * as grbl from '../grbl/serial.js';
+import { getPageMessages, subscribePageMessages, openPageMessages } from '../pageMessages.js';
 
 export const SEND_HINT = 'Send loads this G-code into AXIS.';
 const GRBL_HINT = 'Send hands this G-code to GRBL; Cycle start streams it to the machine.';
@@ -56,11 +57,10 @@ let state = {
   available: false,   // status is coming in: LinuxCNC up, or GRBL connected
   link: { connected: false, connecting: false, supported: false, error: '' },   // the GRBL serial link
   status: null,       // last status from web_tab.py or GRBL
-  program: null,      // {gcode, fileName, hint, follow} registered by the page's tool
+  program: null,      // {gcode, fileName, hint} registered by the page's tool
   sent: null,         // {path, gcode} last sent to AXIS
   sending: false,
   info: null,         // last message for the toolbar; null shows the program's hint
-  follow: true,       // "Show machine": the tool draws the machine's live position
   blocked: ''         // why this page's G-code must not be sent to this machine ('' = it may)
 };
 const listeners = new Set();
@@ -112,7 +112,7 @@ function onStatus(st) {
 export function setProgram(program) {
   const p = state.program;
   if (p === program || (p && program && p.gcode === program.gcode && p.fileName === program.fileName &&
-    p.hint === program.hint && p.follow === program.follow)) return;
+    p.hint === program.hint)) return;
   set({ program });
 }
 
@@ -151,10 +151,6 @@ export function stopMachine() {
   ask('stop').then((r) => set({ info: r.message }));
 }
 
-export function setFollow(on) {
-  set({ follow: !!on });
-}
-
 // ------------------------------------------------------------------ GRBL only
 
 export function grblConnect() {
@@ -164,7 +160,8 @@ export function grblDisconnect() { grbl.close(); set({ info: 'Disconnected.' });
 export function grblUnlock() { grbl.request('unlock').then((r) => set({ info: r.message })); }
 export function grblHome() { set({ info: 'Homing…' }); grbl.request('home').then((r) => set({ info: r.message })); }
 
-const ACTIONS = { send: sendProgram, run: runProgram, pause: pauseOrResume, stop: stopMachine, follow: setFollow };
+// messages: the toolbar's warnings indicator opens or closes the list in the page
+const ACTIONS = { send: sendProgram, run: runProgram, pause: pauseOrResume, stop: stopMachine, messages: () => openPageMessages() };
 function onToolbar(action, arg) {
   const fn = ACTIONS[action];
   if (fn) fn(arg);
@@ -177,8 +174,8 @@ export function toolbarUi(s) {
   const st = s.status, p = s.program, busy = isRunning(st), ours = programLoaded(s);
   const [stateText, stateClass] = st ? stateLabel(st) : ['', ''];
   return {
-    // which of the toolbar's controls this page uses (web_tab.py hides the rest)
-    controls: (p ? ['send', 'run'] : []).concat(['pause', 'stop'], p && p.follow ? ['follow'] : []),
+    // the toolbar's controls: all of them on every page, greyed out while they cannot be used
+    controls: ['send', 'run', 'pause', 'stop', 'messages'],
     state: stateText,
     stateClass,
     dro: droEntries(st),
@@ -188,11 +185,15 @@ export function toolbarUi(s) {
       !st.homed ? (s.target === 'grbl' ? 'Unlock or home GRBL first' : 'Home the machine first') :
       !ours ? 'Send this G-code to ' + targetLabel(s) + ' first' : '',
     canPause: busy,
+    // the page's warnings and errors, for the toolbar's indicator
+    messages: { errors: getPageMessages().errors.length, warnings: getPageMessages().warnings.length },
     paused: !!(st && st.paused),
-    follow: s.follow,
     info: p && s.blocked ? s.blocked : s.info !== null ? s.info : p ? (s.target === 'grbl' ? GRBL_HINT : p.hint || SEND_HINT) : ''
   };
 }
+
+// the toolbar's warnings indicator follows the page's messages
+subscribePageMessages(() => publish());
 
 function publish() {
   if (state.available && state.target === 'linuxcnc') showToolbar(toolbarUi(state));

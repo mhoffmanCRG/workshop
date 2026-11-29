@@ -92,7 +92,7 @@ function drawToolbar(ui) {
   const label = add(document.createElement('b'));
   label.textContent = 'MOCK';
   label.style.color = '#c79a1a';
-  const show = new Set(ui.controls || BUTTONS.map((b) => b[0]).concat('follow'));
+  const show = new Set(ui.controls || BUTTONS.map((b) => b[0]));
   if (ui.state) {
     const s = add(document.createElement('span'));
     s.textContent = ui.state;
@@ -110,14 +110,15 @@ function drawToolbar(ui) {
     b.style.cssText = 'padding:2px 8px;font-size:12px';
     b.onclick = () => window.linuxcncToolbar && window.linuxcncToolbar(action, null);
   });
-  if (show.has('follow')) {
-    const l = add(document.createElement('label'));
-    const c = document.createElement('input');
-    c.type = 'checkbox';
-    c.checked = !!ui.follow;
-    c.onchange = () => window.linuxcncToolbar && window.linuxcncToolbar('follow', c.checked);
-    l.append(c, ' Show machine');
-    l.style.cssText = 'display:inline-flex;gap:4px;min-height:0';
+  if (show.has('messages')) {                    // the warnings indicator
+    const n = ui.messages || {}, count = (n.errors || 0) + (n.warnings || 0);
+    const b = add(document.createElement('button'));
+    b.type = 'button';
+    b.setAttribute('data-mock-messages', '');
+    b.textContent = '⚠ ' + (count || '');
+    b.disabled = !count;
+    b.style.cssText = 'padding:2px 8px;font-size:12px;' + (n.errors ? 'color:#e0584c' : count ? 'color:#c79a1a' : '');
+    b.onclick = () => window.linuxcncToolbar && window.linuxcncToolbar('messages', null);
   }
   const info = add(document.createElement('span'));
   info.textContent = ui.info || '';
