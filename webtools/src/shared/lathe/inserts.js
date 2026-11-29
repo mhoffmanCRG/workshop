@@ -91,6 +91,9 @@ export function toolEdit(values, name, value, side) {
       if (t.radii.indexOf(Number(values.noseRadius)) === -1) next.noseRadius = String(t.r);
       if ('downAngle' in values) next.downAngle = String(downAngleOf(t));
       if (side < 0 && t.minBar && Number(values.bar) < t.minBar) next.bar = String(t.minBar);
+    } else if ('downAngle' in values && !(Number(values.downAngle) <= 60)) {
+      // coming from a grooving insert (which follows any drop): a typed-in tool takes 0 to 60 degrees
+      next.downAngle = side < 0 ? '0' : '30';
     }
   }
   return next;

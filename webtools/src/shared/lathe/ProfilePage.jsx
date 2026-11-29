@@ -112,6 +112,14 @@ export default function ProfilePage({ op, params, side, id }) {
             <Num name="stickout" label="Stock out of the chuck" unit="mm" min="0" step="1" />
             {side < 0 && <Num name="preBore" label="Drilled hole" unit="Ø mm" min="0" step="0.5" />}
           </Section>
+          <LatheToolSection ctx={ctx} tools={side} extra={side < 0 ? ['bar', 'downAngle'] : ['downAngle', 'hand', 'relief', 'toolRef']} dia={(r) => (side > 0 ? r.params.stockDia : r.stats.facts.dMax)}
+            custom={<Num name="downAngle" label="Trailing edge" unit={side > 0 ? '° taper down' : '° widening'} min="0" max="60" step="1" />}>
+            {side < 0 && <Num name="bar" label="Boring bar diameter" unit="mm" min="0" step="1" />}
+            {side > 0 && <Sel name="hand" label="Hand" options={[['R', 'Right: cuts toward the chuck'], ['L', 'Left: cuts toward the face']]} />}
+            {side > 0 && ctx.values.hand === 'L' && <Num name="relief" label="Relief groove" unit="mm wide, at the chuck end" min="0" step="0.5" />}
+            {side > 0 && ctx.values.hand === 'L' && <p className="hint">A left-hand tool starts each pass in a relief groove behind the shape and cuts out past the face, so diameters may only get smaller toward the chuck. Cut the groove first with the Grooving page.</p>}
+            {side > 0 && /^mgmn/.test(ctx.values.tool) && <Sel name="toolRef" label="Insert set on" options={[['left', 'Left corner (chuck side)'], ['right', 'Right corner (face side)']]} />}
+          </LatheToolSection>
           <Section title="Shape" names={['dia', 'length', 'diaStart', 'diaEnd', 'steps', 'sketch', 'chamfer', 'fillet']}>
             <Num name="dia" label="Diameter" unit="mm" min="0" step="0.1" shape="plain" />
             <Num name="diaStart" label="Diameter at the face" unit="mm" min="0" step="0.1" shape="taper" />
@@ -130,14 +138,6 @@ export default function ProfilePage({ op, params, side, id }) {
             <Num name="clearance" label="Clearance" unit="mm" min="0" step="0.5" />
             <p className="hint">With both allowances 0 the roughing passes cut to size and there is no finishing pass.</p>
           </Section>
-          <LatheToolSection ctx={ctx} tools={side} extra={side < 0 ? ['bar', 'downAngle'] : ['downAngle', 'hand', 'relief', 'toolRef']} dia={(r) => (side > 0 ? r.params.stockDia : r.stats.facts.dMax)}
-            custom={<Num name="downAngle" label="Trailing edge" unit={side > 0 ? '° taper down' : '° widening'} min="0" max="60" step="1" />}>
-            {side < 0 && <Num name="bar" label="Boring bar diameter" unit="mm" min="0" step="1" />}
-            {side > 0 && <Sel name="hand" label="Hand" options={[['R', 'Right: cuts toward the chuck'], ['L', 'Left: cuts toward the face']]} />}
-            {side > 0 && ctx.values.hand === 'L' && <Num name="relief" label="Relief groove" unit="mm wide, at the chuck end" min="0" step="0.5" />}
-            {side > 0 && ctx.values.hand === 'L' && <p className="hint">A left-hand tool starts each pass in a relief groove behind the shape and cuts out past the face, so diameters may only get smaller toward the chuck. Cut the groove first with the Grooving page.</p>}
-            {side > 0 && /^mgmn/.test(ctx.values.tool) && <Sel name="toolRef" label="Insert set on" options={[['left', 'Left corner (chuck side)'], ['right', 'Right corner (face side)']]} />}
-          </LatheToolSection>
           <ProgramSection />
         </>
       )}

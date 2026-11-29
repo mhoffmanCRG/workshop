@@ -10,7 +10,23 @@ import { toolShape } from './cutting.js';
  * select cannot show pictures, so this is a button and a list over the page, worked by mouse or keys.
  * side: 1 turning tools, -1 boring bars (inserts.js); kind 'groove': the grooving and parting inserts,
  * in outside (1) or inside (-1) holders.
+ *
+ * The turning tools and boring bars are in groups (positive inserts, negative inserts, grooving
+ * inserts, a tool typed in), so there are two controls: a picture list of the groups (each shown by
+ * its first tool) and the picture list of the tools in the chosen one. Both work the one setting; choosing a group picks the tool last used in
+ * it, or its first. The grooving and parting inserts are one group, so there the list stands alone.
  */
+
+// [key, label, test(tool)] in the order shown; 'custom' is the tool typed in
+function groupsFor(side, kind) {
+  if (kind === 'groove') return null;
+  return [
+    ['pos', 'Positive (..MT)', (t) => t.pos && !t.groove, 'Screw-on inserts with a free-cutting edge: light cuts, small lathes'],
+    ['neg', 'Negative (..MG)', (t) => !t.pos && !t.groove, 'Clamped double-sided inserts: strong, need more power'],
+    ...(side > 0 ? [['groove', 'Grooving (MGMN)', (t) => !!t.groove, 'Flat-fronted inserts that also turn and profile both ways']] : []),
+    ['custom', side < 0 ? 'Other bar' : 'HSS or other', null, 'Type in the nose radius and trailing edge']
+  ];
+}
 
 // the picture: holder and insert, cropped to the business end
 export function ToolIcon({ id, side, kind = 'turn', w = 52, h = 38 }) {
@@ -54,15 +70,16 @@ function describe(id, side, kind) {
   };
 }
 
-export default function ToolPicker({ name = 'tool', side = 1, kind = 'turn', label = 'Tool' }) {
-  const f = useContext(FormContext);
-  const ids = Object.keys(catalog(kind, side)).concat(['custom']);
-  const value = f.values[name];
+/*
+ * One picture list: a button showing the chosen item and a list over the page, worked by mouse or keys.
+ * items: [{ id, title, sub, short, icon(w, h) }]
+ */
+function PicList({ id, label, items, value, onPick }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const [pos, setPos] = useState(null);
   const btn = useRef(null), list = useRef(null);
-  const cur = describe(value, side, kind);
+  const cur = items.find((it) => it.id === value) || items[0];
 
   function place() {
     const b = btn.current.getBoundingClientRect(), W = Math.min(300, window.innerWidth - 16);
@@ -71,8 +88,8 @@ export default function ToolPicker({ name = 'tool', side = 1, kind = 'turn', lab
     setPos({ left: Math.max(8, Math.min(b.right - W, window.innerWidth - W - 8)), width: W, top: down ? b.bottom + 2 : undefined,
       bottom: down ? undefined : window.innerHeight - b.top + 2, maxHeight: Math.max(120, down ? below : above) });
   }
-  function show() { place(); setHi(Math.max(0, ids.indexOf(value))); setOpen(true); }
-  function pick(id) { setOpen(false); if (id !== value) f.edit(name, id); btn.current && btn.current.focus(); }
+  function show() { place(); setHi(Math.max(0, items.findIndex((it) => it.id === value))); setOpen(true); }
+  function pick(v) { setOpen(false); if (v !== value) onPick(v); btn.current && btn.current.focus(); }
 
   useLayoutEffect(() => {
     if (!open || !list.current) return;
@@ -94,37 +111,67 @@ export default function ToolPicker({ name = 'tool', side = 1, kind = 'turn', lab
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); }
       return;
     }
-    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((i) => Math.min(ids.length - 1, i + 1)); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((i) => Math.min(items.length - 1, i + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i) => Math.max(0, i - 1)); }
     else if (e.key === 'Home') { e.preventDefault(); setHi(0); }
-    else if (e.key === 'End') { e.preventDefault(); setHi(ids.length - 1); }
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(ids[hi]); }
+    else if (e.key === 'End') { e.preventDefault(); setHi(items.length - 1); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(items[hi].id); }
     else if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') e.preventDefault(); setOpen(false); }
   }
 
   return (
     <div className="tool-pick-row">
-      <span id={'lbl-' + name}>{label}</span>
-      <button type="button" ref={btn} className="tool-pick" aria-haspopup="listbox" aria-expanded={open} aria-labelledby={'lbl-' + name + ' val-' + name}
+      <span id={'lbl-' + id}>{label}</span>
+      <button type="button" ref={btn} className="tool-pick" aria-haspopup="listbox" aria-expanded={open} aria-labelledby={'lbl-' + id + ' val-' + id}
         title={cur.title + ' — ' + cur.sub} onClick={() => (open ? setOpen(false) : show())} onKeyDown={onKey}>
-        <ToolIcon id={value} side={side} kind={kind} w={40} h={28} />
-        <span id={'val-' + name} className="tool-pick-text">{cur.title.split(' · ')[0]}</span>
+        {cur.icon(40, 28)}
+        <span id={'val-' + id} className="tool-pick-text">{cur.short || cur.title}</span>
       </button>
       {open && pos && createPortal(
-        <ul ref={list} className="tool-pick-list" role="listbox" aria-labelledby={'lbl-' + name} style={pos}>
-          {ids.map((id, i) => {
-            const d = describe(id, side, kind);
-            return (
-              <li key={id} role="option" aria-selected={id === value} className={(i === hi ? 'hi ' : '') + (id === value ? 'cur' : '')}
-                onPointerEnter={() => setHi(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => pick(id)}>
-                <ToolIcon id={id} side={side} kind={kind} />
-                <span><b>{d.title}</b><small>{d.sub}</small></span>
-              </li>
-            );
-          })}
+        <ul ref={list} className="tool-pick-list" role="listbox" aria-labelledby={'lbl-' + id} style={pos}>
+          {items.map((it, i) => (
+            <li key={it.id} role="option" aria-selected={it.id === value} className={(i === hi ? 'hi ' : '') + (it.id === value ? 'cur' : '')}
+              onPointerEnter={() => setHi(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => pick(it.id)}>
+              {it.icon(52, 38)}
+              <span><b>{it.title}</b><small>{it.sub}</small></span>
+            </li>
+          ))}
         </ul>,
         document.body
       )}
     </div>
+  );
+}
+
+export default function ToolPicker({ name = 'tool', side = 1, kind = 'turn', label = 'Tool' }) {
+  const f = useContext(FormContext);
+  const all = catalog(kind, side), groups = groupsFor(side, kind);
+  const value = f.values[name];
+  const groupOf = (id) => (!groups ? null : !all[id] ? 'custom' : (groups.find((g) => g[2] && g[2](all[id])) || groups[0])[0]);
+  const inGroup = (g) => (g === 'custom' ? ['custom'] : Object.keys(all).filter((id) => groupOf(id) === g));
+  const group = groupOf(value);
+  const ids = groups ? inGroup(group) : Object.keys(all).concat(['custom']);
+  // the tool last used in each group, so going to another group and back keeps it
+  const lastIn = useRef({});
+  if (group) lastIn.current[group] = value;
+  function pickGroup(g) {
+    const mine = inGroup(g);
+    f.edit(name, mine.indexOf(lastIn.current[g]) >= 0 ? lastIn.current[g] : mine[0]);
+  }
+  const toolItem = (id) => {
+    const d = describe(id, side, kind);
+    return { id, title: d.title, sub: d.sub, short: d.title.split(' · ')[0], icon: (w, h) => <ToolIcon id={id} side={side} kind={kind} w={w} h={h} /> };
+  };
+  return (
+    <>
+      {groups && (
+        <PicList id={name + '-group'} label={side < 0 ? 'Bar type' : 'Tool type'} value={group} onPick={pickGroup}
+          items={groups.map(([k, title, , sub]) => {
+            const first = inGroup(k)[0];        // a group is shown by its first tool
+            return { id: k, title, sub, icon: (w, h) => <ToolIcon id={first} side={side} kind={kind} w={w} h={h} /> };
+          })} />
+      )}
+      {group !== 'custom' && <PicList id={name} label={label} value={value} onPick={(id) => f.edit(name, id)} items={ids.map(toolItem)} />}
+    </>
   );
 }

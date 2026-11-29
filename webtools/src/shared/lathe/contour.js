@@ -256,7 +256,9 @@ export function roughOutline(segs, allowX, allowZ, qStock, width = 0, fine = fal
   const clean = [out[0]];
   for (let k = 1; k < out.length; k++) {
     const p = out[k];
-    if (Math.abs(p[0] - clean[clean.length - 1][0]) < 1e-9 && Math.abs(p[1] - clean[clean.length - 1][1]) < 1e-9) continue;
+    // (with round corners the halving leaves points a hair apart beside a shoulder: one is enough)
+    const tiny = rc > 1e-9 ? 2e-4 : 1e-9;
+    if (Math.abs(p[0] - clean[clean.length - 1][0]) < tiny && Math.abs(p[1] - clean[clean.length - 1][1]) < tiny) continue;
     if (clean.length >= 2) {
       const a = clean[clean.length - 2], m = clean[clean.length - 1];
       if (straight(a, m, p)) { clean[clean.length - 1] = p; continue; }
