@@ -10,8 +10,12 @@ import {
   LATHE_TOOL_DEFAULTS, LATHE_PROGRAM_DEFAULTS, autoSpeeds, checkLathe, checkNumbers, latheSpindleWarnings,
   spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape
 } from './cutting.js';
-import { parseSteps, buildContour, roughPasses, finishPass, partOutline, contourFacts, stepsText } from './contour.js';
-import { parseSketch, sketchContour, sketchFacts, sketchSummary, sketchText, DEFAULT_SKETCH } from './sketch.js';
+import { parseSteps, buildContour, roughPasses, finishPass, flatFinish, flatGouge, partOutline, contourFacts, stepsText } from './contour.js';
+import { applyTool, toolEdit, toolName, handParts } from './inserts.js';
+import { parseSketch, sketchContourHand, leftWords, sketchFacts, sketchSummary, sketchText, DEFAULT_SKETCH } from './sketch.js';
+
+// "An MGMN", "A DCMT": the article for a code read out letter by letter
+const an = (code) => (/^[AEFHILMNORSX]/.test(code) ? 'An ' : 'A ');
 
 const SHAPES = {
   1: { plain: 'Turn a diameter', taper: 'Turn a taper', steps: 'Turn steps', sketch: 'Turn a sketch' },
@@ -27,7 +31,11 @@ const COMMON = {
   allowZ: 0.1,            // and on the shoulders
   retract: 0.5,           // pull-off after each pass
   clearance: 2,           // in front of the face and outside the stock
-  downAngle: 30,          // turning: steepest taper getting smaller toward the chuck the tool's trailing edge clears, degrees
+  hand: 'R',              // turning: 'R' right-hand tool, cuts toward the chuck | 'L' left-hand, cuts from a relief groove toward the face
+  relief: 4,              // left-hand: width of the relief groove at the chuck end the passes start in
+  toolRef: 'left',        // a grooving insert used for turning: the corner it is set on, 'left' (chuck side) | 'right' (face side)
+  tool: 'dcmt07',         // inserts.js; 'custom' types in the nose radius and the trailing edge angle
+  downAngle: 27,          // steepest taper down (smaller toward the chuck, wider deeper in) the trailing edge clears, degrees
   ...LATHE_TOOL_DEFAULTS,
   ...LATHE_PROGRAM_DEFAULTS
 };
@@ -51,7 +59,8 @@ const DEFAULTS = {
     sketch: sketchText(DEFAULT_SKETCH[-1]),
     ...COMMON,
     doc: 0.5, allowX: 0.15, allowZ: 0.05, retract: 0.3, chamfer: 0.5,
-    feedRough: 0.12, feedFinish: 0.05
+    feedRough: 0.12, feedFinish: 0.05,
+    tool: 'ccmt06', downAngle: 0, noseRadius: 0.4
   }
 };
 
@@ -88,7 +97,7 @@ export function makeProfileOp(side) {
     return (inside ? 'bore' : 'turn') + (s ? n(s.dA) + (s.dA !== s.dB ? '-' + n(s.dB) : '') + 'x' + n(st.steps.reduce((t, q) => t + q.L, 0)) : '') + '.ngc';
   }
 
-  function check(p, steps) {
+  function check(p, steps, tool) {
     const e = [], c = checkNumbers(p, e);
     if (!shapes[p.shape]) e.push('Unknown shape.');
     c.pos('stockDia', 'Stock diameter'); c.pos('stickout', 'Stock out of the chuck');
@@ -99,7 +108,9 @@ export function makeProfileOp(side) {
     c.nonNeg('chamfer', 'Chamfer'); c.nonNeg('fillet', 'Corner radius');
     c.pos('doc', 'Depth of cut'); c.nonNeg('allowX', 'Finishing allowance'); c.nonNeg('allowZ', 'Finishing allowance on the shoulders');
     c.nonNeg('retract', 'Pull-off'); c.nonNeg('clearance', 'Clearance');
-    if (!inside && !(p.downAngle >= 0 && p.downAngle <= 60)) e.push('The trailing edge angle must be from 0° to 60°.');
+    if (!tool && !(p.downAngle >= 0 && p.downAngle <= 60)) e.push('The trailing edge angle must be from 0° to 60°.');
+    if (p.tool !== 'custom' && !tool) e.push('Unknown tool.');
+    if (!inside && p.hand === 'L') c.pos('relief', 'Relief groove width');
     checkLathe(p, e, 'turn');
     if (inside && !e.length && !(p.preBore < p.stockDia)) e.push('The drilled hole must be smaller than the stock.');
     if (inside && !e.length && p.bar >= p.preBore - 2 * p.retract) e.push('The boring bar (Ø' + fmt(p.bar, 1) + ') does not fit in the drilled hole (Ø' + fmt(p.preBore, 1) + ') with room to pull off.');
@@ -107,38 +118,68 @@ export function makeProfileOp(side) {
   }
 
   function generate(p) {
-    const st = stepsOf(p, side);
-    const out = { params: p, errors: check(p, st), warnings: [], gcode: '' };
+    const st = stepsOf(p, side), tool = applyTool(p, side);
+    const out = { params: p, errors: check(p, st, tool), warnings: [], gcode: '' };
     const steps = st.steps || [];
     if (!out.errors.length) autoSpeeds(p, out, inside ? Math.max(...steps.map((s) => Math.max(s.dA, s.dB))) : p.stockDia, 'turn');
     if (out.errors.length) return out;
     const w = out.warnings;
     const rStock = p.stockDia / 2, qStock = inside ? -p.preBore / 2 : rStock;
+    // A left-hand tool cuts from the chuck end of the shape out past the face. The job is worked end
+    // for end, as a right-hand one in a mirrored frame (z -> M - z, M the Z of the shape's far end),
+    // and its moves are turned back as they are written. The passes start in a relief groove there.
+    const left = !inside && p.hand === 'L';
+    const total = st.sketch ? -st.sketch.pts[st.sketch.pts.length - 1].z : steps.reduce((t, q) => t + q.L, 0);
+    const M = -total, zReal = (z) => (left ? M - z : z);
     const contour = st.sketch
-      ? sketchContour(st.sketch, { side, qStock, maxDown: p.downAngle })
-      : buildContour({ side, zFace: 0, steps, qStock, chamfer: p.chamfer, fillet: p.fillet, maxDown: p.downAngle });
-    out.errors.push(...contour.errors);
+      ? sketchContourHand(st.sketch, { side, qStock, maxDown: p.downAngle, hand: left ? 'L' : 'R', runOff: p.clearance })
+      : buildContour({ side, zFace: 0, steps: left ? steps.slice().reverse().map((q) => ({ dA: q.dB, dB: q.dA, L: q.L })) : steps, qStock, chamfer: p.chamfer, fillet: p.fillet, maxDown: p.downAngle, open: left, runOff: p.clearance });
+    out.errors.push(...(left && !st.sketch ? contour.errors.map((t) => leftWords(t)) : contour.errors));
     if (out.errors.length) return out;
     w.push(...contour.warnings);
-    const segs = contour.segs, facts = st.sketch ? sketchFacts(st.sketch, segs) : contourFacts(steps, segs), zEnd = contour.zEnd;
+    const segs = contour.segs, facts = st.sketch ? sketchFacts(st.sketch, segs) : contourFacts(steps, segs), zEnd = left ? M : contour.zEnd;
     const z1 = -p.stickout;
-    if (!inside) {
+    // a flat-fronted (grooving) insert: its width, and how far its edge runs behind the controlled point in the working frame
+    const width = tool && tool.groove ? tool.w : 0, ref = width && p.toolRef === 'right' ? 'right' : 'left';
+    const leadReal = ref === 'right' ? width : 0, lead = left ? width - leadReal : leadReal;
+    // Nose radius compensation. The paths are worked out from the real cutting front, with the controlled
+    // point the sharp tip the radius is rounded off (where the tool touches off in X and in Z): a
+    // grooving insert's flat edge between two rounds, a pointed tool's nose as a flat of no width
+    // between them. cw: that front's width, cLead: how far it runs behind the controlled point.
+    const rc = width ? Math.max(0, Math.min(p.noseRadius, width / 2)) : Math.max(0, p.noseRadius);
+    const cw = width || 2 * rc, cLead = width ? lead : 0;
+    const aZ = p.allowX > 0 || p.allowZ > 0 ? p.allowZ : 0;
+    if (left) {
+      const need = width ? width + aZ + 0.3 : Math.max(1, aZ + 0.3 + 2 * rc);
+      if (p.relief < need) out.errors.push('The relief groove must be at least ' + fmt(need, 1) + ' mm wide for this tool to start in.');
+      else if (M - p.relief < z1 + 0.5) out.errors.push('The relief groove behind the shape (to Z' + fmt(M - p.relief, 1) + ') reaches the chuck jaws: give more stock out of the chuck.');
+    } else if (!inside) {
       if (zEnd - p.allowZ < z1 + 0.5) out.errors.push('The part (' + fmt(facts.total, 1) + ' mm) is longer than the stock sticks out of the chuck (' + fmt(p.stickout, 1) + ' mm): the tool would hit the jaws.');
       else if (zEnd < z1 + 3) w.push('The tool comes within ' + fmt(zEnd - z1, 1) + ' mm of the chuck jaws.');
     } else if (-zEnd > p.stickout) {
       w.push('The bore goes deeper than the stock sticks out of the chuck. That is fine if the stock is that long inside the jaws.');
     }
     if (out.errors.length) return out;
-    if (facts.shaped && p.noseRadius > 0) {
-      w.push('There is no nose radius compensation, so tapers, chamfers and radii come out a little off: up to about ' + fmt(p.noseRadius * 0.3, 2) +
-        ' mm with a ' + fmt(p.noseRadius, 1) + ' mm nose radius. Shoulders and plain diameters are exact.');
+    if (tool && inside && tool.minBar && p.bar < tool.minBar) w.push(an(tool.code) + tool.code + ' insert does not come on a bar thinner than about Ø' + tool.minBar + '.');
+    if (tool && tool.radii.indexOf(p.noseRadius) === -1) w.push(an(tool.code) + tool.code + ' insert usually comes with a ' + tool.radii.join(', ') + ' mm nose radius.');
+    if (p.noseRadius > 0 && p.feedRough > 0.6 * p.noseRadius) w.push('The roughing feed (' + fmt(p.feedRough, 2) + ' mm/rev) is heavy for a ' + fmt(p.noseRadius, 1) + ' mm nose radius and may chip it; keep it under about ' + fmt(0.6 * p.noseRadius, 2) + ' mm/rev, or use a bigger radius.');
+    const flatPath = cw > 0 ? flatFinish(segs, cw, left ? -Infinity : qStock, cLead, rc) : { segs, left: 0 };
+    if (flatPath.left > 0.01) w.push((width ? 'A hollow is narrower than the ' + tool.w + ' mm insert' : 'A hollow is too narrow for the R' + fmt(rc, 1) + ' nose') + ': up to ' + fmt(flatPath.left, 2) + ' mm is left in it near Z' + fmt(zReal(flatPath.at), 1) + '. Widen it, or use a ' + (width ? 'narrower insert' : 'smaller nose radius') + '.');
+    if (rc > 0 && facts.shaped) w.push('Nose radius compensation is on' + (tool ? ' for the ' + tool.code : '') + ': the R' + fmt(rc, 1) + (width ? ' on both corners' : ' nose') + ' is allowed for, so tapers, chamfers and radii come out to size. Inside corners keep an R' + fmt(rc, 1) + ' fillet. Touch the tool off on a diameter for X and on a face for Z.');
+    else if (width && flatPath.segs !== segs) w.push('The ' + tool.code + '\u2019s ' + tool.w + ' mm front edge is kept clear of the part: where the corner it is set on cannot reach, its other corner cuts the outline.');
+    if (left) {
+      const dEnd = st.sketch ? st.sketch.pts[st.sketch.pts.length - 1].d : steps[steps.length - 1].dB;
+      w.push('Left-hand tool: cut the relief groove first (the Grooving page), from Z' + fmt(M, 2) + ' to Z' + fmt(M - p.relief, 2) + ' and down to Ø' + fmt(dEnd, 2) + ' or smaller. Every pass starts in it and cuts toward the face.');
     }
+    if (tool && tool.groove && p.doc > tool.w / 2) w.push('A depth of cut of ' + fmt(p.doc, 2) + ' mm is heavy for a ' + tool.w + ' mm grooving insert turning sideways; keep it to about ' + fmt(tool.w / 2, 2) + ' mm.');
     if (p.doc > 1.5 && !inside) w.push('More than 1.5 mm a side is a heavy cut for a small lathe.');
     if (inside && p.doc > 0.8) w.push('More than about 0.8 mm a side is heavy for a boring bar; it chatters as it gets longer.');
     latheSpindleWarnings(p, w);
 
     const finishing = p.allowX > 0 || p.allowZ > 0;
-    const zStart = p.clearance, xClear = rStock + p.clearance;
+    // where the passes start, in the working frame: in front of the face, or (left-hand) in the relief groove
+    const zStart = left ? (width ? p.relief - 0.1 - width + lead : Math.max(aZ + 0.2, Math.min(p.relief / 2, p.relief - 2 * rc - 0.1))) : p.clearance + lead;
+    const xClear = rStock + p.clearance;
     const b = createLatheProgram(p, spindleOf(p));
     startLathe(b, p, {
       comments: [
@@ -146,24 +187,44 @@ export function makeProfileOp(side) {
         st.sketch ? (inside ? 'Bore a ' : 'Turn a ') + sketchSummary(st.sketch) : ((inside ? 'Bore ' : 'Turn ') + stepsText(steps) + (p.chamfer > 0 ? ', ' + fmt(p.chamfer, 2) + ' mm chamfers' : '') + (p.fillet > 0 ? ', R' + fmt(p.fillet, 2) + ' in the corners' : '')),
         'Stock Ø' + fmt(p.stockDia, 2) + (inside ? ' with a Ø' + fmt(p.preBore, 2) + ' hole' : '') + ', ' + fmt(p.stickout, 1) + ' mm out of the chuck',
         'Roughing ' + fmt(p.doc, 2) + ' mm a side at F' + fmt(p.feedRough, 3) + ' mm/rev' + (finishing ? ', leaving ' + fmt(p.allowX, 2) + ' mm (Z ' + fmt(p.allowZ, 2) + ') for one finishing pass at F' + fmt(p.feedFinish, 3) : ''),
-        toolComment(p, inside ? 'boring bar Ø' + fmt(p.bar, 1) : 'right-hand turning tool'),
+        tool ? 'Tool: ' + toolName(tool, p.noseRadius, side, left ? 'L' : 'R', ref) + (inside ? ' Ø' + fmt(p.bar, 1) : '') + ', ' + fmt(p.noseRadius, 1) + ' mm nose radius' + (rc > 0 ? (width ? ', compensated on both corners' : ', compensated') : '')
+          : toolComment(p, inside ? 'boring bar Ø' + fmt(p.bar, 1) : left ? 'left-hand turning tool' : 'right-hand turning tool') + (rc > 0 ? ', nose radius compensated' : ''),
+        ...(left ? ['Left-hand tool: passes start in the relief groove at Z' + fmt(M, 2) + ' to Z' + fmt(M - p.relief, 2) + ' and cut toward the face'] : []),
         spindleComment(p),
         'SETUP: Z0 on the face of the part, X0 on the centre line'
       ],
-      xClear, zClear: zStart
+      xClear, zClear: zReal(zStart)
     });
 
     b.feat = 0;
-    const rough = roughPasses(b, { side, segs, qStock, zStart, doc: p.doc, allowX: finishing ? p.allowX : 0, allowZ: finishing ? p.allowZ : 0, retract: p.retract, feed: p.feedRough });
-    if (finishing) finishPass(b, { side, segs, zStart, qStock, retract: p.retract, feed: p.feedFinish });
+    // the builder as the mirrored frame sees it: Z turned back as each move is written (arcs find their own direction)
+    const mt = (t) => (t.Z === undefined ? t : { ...t, Z: M - t.Z });
+    const mb = !left ? b : {
+      get phase() { return b.phase; }, set phase(v) { b.phase = v; },
+      rapid: (t) => b.rapid(mt(t)), line: (t, F) => b.line(mt(t), F), arc: (to, c, F) => b.arc(mt(to), mt(c), F)
+    };
+    const rough = roughPasses(mb, { side, segs, width: cw, lead: cLead, rc, up: !!width, open: left, qStock, zStart, doc: p.doc, allowX: finishing ? p.allowX : 0, allowZ: finishing ? p.allowZ : 0, retract: p.retract, feed: p.feedRough });
+    if (finishing) finishPass(mb, { side, segs: flatPath.segs, zStart, qStock, retract: p.retract, feed: p.feedFinish });
     b.done = 1;
-    endLathe(b, p, xClear, zStart);
+    endLathe(b, p, xClear, left ? p.clearance : zStart);
     const fin = b.finish();
+    const parts = tool ? handParts(tool, p.noseRadius, side, p.bar, left ? 'L' : 'R', ref) : null;
+    if (cw > 0) {
+      // the rule: the tool's cutting front (a grooving insert's whole edge, corner to corner; a nose's round) never in the part
+      const g = flatGouge(fin.program, segs, cw, { side, lead: cLead, rc, mz: left ? (z) => M - z : undefined, reach: width ? parts.reach : 0, shank: width ? parts.shank : 0 });
+      if (g.cut > 0.02) {
+        out.errors.push((width ? 'The ' + tool.w + ' mm front edge of the ' + tool.code : 'The nose of the tool') + ' would cut ' + fmt(g.cut, 2) + ' mm into the part near Z' + fmt(g.at.z, 1) + ', so no program is made. This is a fault in the page: please report the shape.');
+        return out;
+      }
+      if (g.holder > 0.02) w.push('The holder behind the blade would touch the part: a wall beside it stands more than the blade\u2019s ' + fmt(parts.reach, 0) + ' mm reach above the cut. Check the holder clears it.');
+    }
     out.gcode = fin.gcode;
     out.program = fin.program;
 
     // metal removed: the stock (or hole) down to the outline, by the theorem of Pappus on the samples
-    const outline = partOutline(segs, side);
+    let outline = partOutline(segs, side);
+    // left-hand: back in the part's own frame, face first, without the run-off past the face, then up to the stock
+    if (left) outline = outline.map(([z, r]) => [M - z, r]).filter(([z]) => z <= 1e-9).reverse().concat([[M, rStock]]);
     let vol = 0;
     for (let i = 1; i < outline.length; i++) {
       const [za, ra] = outline[i - 1], [zb, rb] = outline[i];
@@ -184,16 +245,17 @@ export function makeProfileOp(side) {
     out.scene = {
       stock: { r: rStock, rIn: inside ? p.preBore / 2 : 0, z0: 0, z1 },
       part: outline, feat: 0,
-      tool: { shape: inside ? toolShape('bore', { bar: p.bar }) : toolShape('turn', { down: p.downAngle }), kind: inside ? 'bore' : 'turn' },
-      rest: { X: xClear, Z: zStart },
-      focus: { X: side * segs[segs.length - 1].a[1], Z: zEnd },
+      tool: { shape: parts ? parts.outline : inside ? toolShape('bore', { bar: p.bar }) : toolShape('turn', { down: p.downAngle }).map(([z, r]) => [left ? -z : z, r]), cut: parts ? parts.cut : undefined, kind: inside ? 'bore' : 'turn' },
+      rest: { X: xClear, Z: zReal(zStart) },
+      focus: left ? { X: segs[0].a[1], Z: M } : { X: side * segs[segs.length - 1].a[1], Z: zEnd },
       dims,
-      levels: [{ axis: 'Z', v: zStart, text: 'Clear Z' + fmt(zStart, 1), role: 'clear' }],
+      levels: [{ axis: 'Z', v: zReal(zStart), text: (left ? 'Start Z' : 'Clear Z') + fmt(zReal(zStart), 1), role: 'clear' }],
       labels: [{ text: title(p), sel: 'part' }, { text: st.sketch ? sketchSummary(st.sketch) : stepsText(steps) }],
-      note: inside ? 'Ø' + fmt(p.bar, 1) + ' bar' : 'R' + fmt(p.noseRadius, 1) + ' nose'
+      note: (tool ? tool.code + ' ' : '') + (inside ? 'Ø' + fmt(p.bar, 1) + ' bar' : 'R' + fmt(p.noseRadius, 1) + ' nose')
     };
     return out;
   }
 
-  return { DEFAULTS: DEFAULTS[side], SHAPES: shapes, title, fileName, generate };
+  const applyEdit = (values, name, value) => toolEdit(values, name, value, side);
+  return { DEFAULTS: DEFAULTS[side], SHAPES: shapes, title, fileName, generate, applyEdit };
 }

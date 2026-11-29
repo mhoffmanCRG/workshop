@@ -11,6 +11,7 @@ import {
   LATHE_TOOL_DEFAULTS, LATHE_PROGRAM_DEFAULTS, autoSpeeds, checkLathe, checkNumbers, latheSpindleWarnings,
   spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape
 } from '../../../shared/lathe/cutting.js';
+import { applyGroove, grooveEdit, grooveName, grooveParts } from '../../../shared/lathe/inserts.js';
 import { bladeRef, plunge } from '../../../shared/lathe/blade.js';
 
 const DEFAULTS = {
@@ -18,6 +19,7 @@ const DEFAULTS = {
   boreDia: 0,             // a tube: part off just into the bore (0 = solid)
   stickout: 40,
   length: 20,             // the part, from the face to the cut
+  tool: 'mgmn250',        // shared/lathe/inserts.js GROOVE_TOOLS; 'custom' types in the blade width
   bladeWidth: 2.5,
   toolRef: 'left',        // the blade corner the tool is set on: 'left' (chuck side) | 'right'
   pastCentre: 0.3,        // on the radius past the centre (or into the bore)
@@ -36,8 +38,9 @@ const DEFAULTS = {
 function title(p) { return 'Part off ' + fmt(p.length, 2).replace(/\.?0+$/, '') + ' mm from Ø' + fmt(p.stockDia, 2).replace(/\.?0+$/, ''); }
 function fileName(p) { const n = (v) => String(Math.round(v * 100) / 100); return 'part' + n(p.stockDia) + '-' + n(p.length) + '.ngc'; }
 
-function check(p) {
+function check(p, tool) {
   const e = [], c = checkNumbers(p, e);
+  if (p.tool !== 'custom' && !tool) e.push('Unknown insert.');
   c.pos('stockDia', 'Stock diameter'); c.nonNeg('boreDia', 'Bore'); c.pos('stickout', 'Stock out of the chuck');
   c.pos('length', 'Part length'); c.pos('bladeWidth', 'Blade width');
   c.nonNeg('pastCentre', 'Run past the centre'); c.nonNeg('chamfer', 'Chamfer');
@@ -53,7 +56,8 @@ function check(p) {
 }
 
 function generate(p) {
-  const out = { params: p, errors: check(p), warnings: [], gcode: '' };
+  const tool = applyGroove(p);
+  const out = { params: p, errors: check(p, tool), warnings: [], gcode: '' };
   if (!out.errors.length) autoSpeeds(p, out, p.stockDia, 'blade');
   if (out.errors.length) return out;
   const w = out.warnings, R = p.stockDia / 2, rIn = p.boreDia / 2, bw = p.bladeWidth;
@@ -66,6 +70,7 @@ function generate(p) {
   if (out.errors.length) return out;
   if (zl - z1 > 3 * p.stockDia) w.push('Parting off a long way from the chuck lets the bar spring; part off close to the jaws where you can.');
   if (p.spindleMode !== 'css') w.push('At a constant spindle speed the cutting speed falls as the blade nears the centre; constant surface speed (G96) keeps it up, to the limit.');
+  if (tool && R - rEnd > tool.reach) w.push('Parting Ø' + fmt(p.stockDia, 1) + ' takes ' + fmt(R - rEnd, 1) + ' mm of reach; an ' + tool.code + ' blade holder reaches about ' + tool.reach + ' mm (about Ø' + 2 * tool.reach + ' bar).');
   if (R - rEnd > 12 * bw) w.push('A cut this deep for the blade width risks the blade wandering; a wider or taller blade is safer.');
   latheSpindleWarnings(p, w);
 
@@ -77,7 +82,7 @@ function generate(p) {
       'Stock Ø' + fmt(p.stockDia, 2) + (rIn > 0 ? ' with a Ø' + fmt(p.boreDia, 2) + ' bore' : '') + ', the part\'s back face at Z' + fmt(-p.length, 3),
       'Blade ' + fmt(bw, 2) + ' wide, set on its ' + (p.toolRef === 'right' ? 'right (face side)' : 'left (chuck side)') + ' corner; F' + fmt(p.feedRough, 3) + ' mm/rev' +
         (p.peck > 0 ? ' in ' + fmt(p.peck, 2) + ' mm pecks' : '') + (slow ? ', F' + fmt(slow.feed, 4) + ' below Ø' + fmt(2 * slow.below, 1) : ''),
-      toolComment(p, 'parting blade'),
+      tool ? 'Tool: ' + grooveName(tool, 1) : toolComment(p, 'parting blade'),
       spindleComment(p),
       'SETUP: Z0 on the face of the part, X0 on the centre line. Keep hands and the part catcher clear: the part drops off.'
     ],
@@ -113,7 +118,7 @@ function generate(p) {
   out.scene = {
     stock: { r: R, rIn, z0: 0, z1 },
     part: [[0, R], [-p.length + c, R], [-p.length, R - c], [-p.length, Math.max(rIn, 0)]], feat: 0,
-    tool: { shape: toolShape('blade', { w: bw, ref: p.toolRef, h: R + 6 }), kind: 'blade' },
+    tool: { cut: tool ? grooveParts(tool, p.toolRef, 1).cut : undefined, shape: tool ? grooveParts(tool, p.toolRef, 1).outline : toolShape('blade', { w: bw, ref: p.toolRef, h: R + 6 }), kind: 'blade' },
     rest: { X: xClear, Z: zClear },
     focus: { X: R, Z: -p.length },
     dims: [
@@ -125,10 +130,11 @@ function generate(p) {
       { axis: 'X', v: rClear, text: 'Clear Ø' + fmt(2 * rClear, 1), role: 'clear' }
     ],
     labels: [{ text: title(p), sel: 'length' }, { text: fmt(bw, 2) + ' mm blade' }],
-    note: 'Set on the ' + (p.toolRef === 'right' ? 'right' : 'left') + ' corner'
+    note: tool ? tool.code + ', ' + (p.toolRef === 'right' ? 'right' : 'left') + ' corner' : 'Set on the ' + (p.toolRef === 'right' ? 'right' : 'left') + ' corner'
   };
   return out;
 }
 
-const PARTING = { DEFAULTS, title, fileName, generate };
+const applyEdit = (values, name, value) => grooveEdit(values, name, value);
+const PARTING = { applyEdit, DEFAULTS, title, fileName, generate };
 export default PARTING;

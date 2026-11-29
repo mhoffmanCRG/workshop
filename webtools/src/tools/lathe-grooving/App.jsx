@@ -74,8 +74,8 @@ export default function App() {
             <Num name="overlap" label="Plunges overlap" unit="% of the blade" min="5" max="75" step="5" />
             <Num name="clearance" label="Clearance" unit="mm" min="0" step="0.5" />
           </Section>
-          <LatheToolSection ctx={ctx} extra={['bladeWidth', 'toolRef']} dia={(r) => (r.params.kind === 'id' ? r.params.bottomDia : r.params.stockDia)}>
-            <Num name="bladeWidth" label="Blade width" unit="mm" min="0" step="0.1" />
+          <LatheToolSection ctx={ctx} tools={ctx.values.kind === 'id' ? -1 : 1} kind="groove" extra={['bladeWidth', 'toolRef']} dia={(r) => (r.params.kind === 'id' ? r.params.bottomDia : r.params.stockDia)}
+            custom={<Num name="bladeWidth" label="Blade width" unit="mm" min="0" step="0.1" />}>
             <Sel name="toolRef" label="Blade set on" options={[['left', 'Left corner (chuck side)'], ['right', 'Right corner (face side)']]} />
           </LatheToolSection>
           <ProgramSection />

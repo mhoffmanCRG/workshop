@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { parseSketch, sketchText, sketchContour, arcThrough } from './sketch.js';
+import { parseSketch, sketchText, sketchContour, sketchContourHand, arcThrough } from './sketch.js';
 import { loadItem, storeItem } from '../storage.js';
 
 /*
@@ -66,7 +66,7 @@ function gridStep(scale) {
   return 100;
 }
 
-export default function SketchEditor({ side = 1, value, stock, maxDown, onChange, onStock, onClose }) {
+export default function SketchEditor({ side = 1, value, stock, maxDown, hand = 'R', onChange, onStock, onClose }) {
   const [sk, setSk] = useState(() => parseSketch(value, side));
   const skRef = useRef(sk);
   const hist = useRef({ undo: [], redo: [] });
@@ -90,7 +90,7 @@ export default function SketchEditor({ side = 1, value, stock, maxDown, onChange
   const drag = useRef(null);
   const frame = useRef(0);
   const qStock = side > 0 ? stock.dia / 2 : stock.hole / 2;
-  const check = sketchContour(sk, { side, qStock: side * qStock, maxDown });
+  const check = sketchContourHand(sk, { side, qStock: side * qStock, maxDown, hand });
 
   // ---- changes, with undo
   const typing = useRef(null);                          // { start, revert } while a size is being typed
@@ -278,7 +278,7 @@ export default function SketchEditor({ side = 1, value, stock, maxDown, onChange
     ctx.textBaseline = 'bottom'; ctx.fillText('centre line', S(zc, 0)[0] + 4, S(0, 0)[1] - 2);
 
     // the finished outline as it will be cut (corners rounded and cut), solid; the mirror half faint
-    const segs = check.segs;
+    const segs = check.view || check.segs;      // a left-hand tool's outline is worked mirrored: draw it in the sketch's own frame
     const trace = (mirror) => {
       ctx.beginPath();
       segs.forEach((sg, k) => {

@@ -82,7 +82,7 @@ function arcPoints(g, step) {
 }
 
 /**
- * The contour pieces of a sketch. o: { side, qStock, maxDown (degrees, outside only) }.
+ * The contour pieces of a sketch. o: { side, qStock, maxDown (degrees) }.
  * Returns { segs, errors, warnings, zEnd, bad: [index of the piece from point i that breaks a rule] }.
  */
 export function sketchContour(sk, o) {
@@ -104,8 +104,10 @@ export function sketchContour(sk, o) {
   // the chain: down the face toward the centre, the points, then up to the stock
   const last = P[P.length - 1];
   const chain = [[P[0][0], P[0][1] - 1e6]].concat(P);
-  const toStock = last[1] < o.qStock - 1e-9;
+  // open: the outline runs off the end (o.runOff further) instead of up to the stock (a left-hand tool leaving past the face)
+  const toStock = !o.open && last[1] < o.qStock - 1e-9;
   if (toStock) chain.push([last[0], o.qStock]);
+  if (o.open && o.runOff > 0) chain.push([last[0] - o.runOff, last[1]]);
   // the pieces between chain points: k from chain[k] to chain[k+1]; user point i is chain[i + 1]
   const piece = (k) => {
     const i = k - 1, arc = i >= 0 && i < P.length - 1 ? sk.pts[i].arc : 0;
@@ -161,7 +163,7 @@ export function sketchContour(sk, o) {
   }
 
   // rules along the finished outline: never back toward the face, no undercut, no fall steeper than the tool clears
-  const maxDown = s > 0 ? (o.maxDown || 0) : 0;
+  const maxDown = o.maxDown || 0, flat = maxDown >= 90;     // 90°: a flat-fronted (grooving) tool, drops allowed
   segs.forEach((g) => {
     const pts = [g.a].concat(g.type === 'arc' ? arcPoints(g, Math.PI / 90) : [g.b]);
     for (let j = 1; j < pts.length; j++) {
@@ -170,22 +172,58 @@ export function sketchContour(sk, o) {
       if (dz < -1e-6) { if (who !== null) bad.add(who); fail('An arc bulges back toward the face; make its radius bigger or turn it the other way.'); break; }
       if (dq > 1e-6) {
         if (dz <= 1e-6 * Math.max(1, Math.abs(dq))) {
+          if (flat) continue;
           if (who !== null) bad.add(who);
           fail(s > 0 ? 'The outline drops straight down toward the centre: an undercut a turning tool cannot cut. Slope it, or use Grooving.'
             : 'The bore widens straight out going deeper: an undercut a boring bar cannot cut. Use Grooving (inside).');
           break;
         }
         const ang = Math.atan2(dq, dz) * 180 / Math.PI;
-        if (s < 0 || ang > maxDown + 0.05) {
+        if (ang > maxDown + 0.05) {
           if (who !== null) bad.add(who);
-          fail(s > 0 ? 'The outline gets smaller toward the chuck at ' + fmt(ang, 0) + '°, steeper than the tool clears (' + fmt(maxDown, 0) + '°, under Tool and spindle).'
-            : 'The bore must narrow (or stay the same) going deeper in: a boring bar cannot cut it wider further in.');
+          fail((s > 0 ? 'The outline gets smaller toward the chuck at ' : 'The bore gets wider going deeper in at ') + fmt(ang, 0) + '°, steeper than the ' + (s > 0 ? 'tool' : 'bar') + ' clears (' + fmt(maxDown, 0) + '°, from the tool under Tool and spindle).');
           break;
         }
       }
     }
   });
   return { segs: errors.length ? [] : segs, errors, warnings, zEnd: last[0], bad: [...bad] };
+}
+
+/**
+ * The contour for the tool's hand. A right-hand tool: sketchContour. A left-hand tool (o.hand 'L')
+ * cuts from the chuck end of the sketch out past the face, so the sketch is mirrored end for end
+ * (z -> M - z, M the Z of its last point) and worked as a right-hand job in that frame, with the
+ * far end open. Returns the same as sketchContour, in the mirrored frame, plus mirror: M, and
+ * view: the pieces back in the sketch's own frame for drawing. bad and the point numbers in the
+ * messages are the sketch's own.
+ */
+export function sketchContourHand(sk, o) {
+  if (o.hand !== 'L') return sketchContour(sk, o);
+  const n = sk.pts.length, M = n ? sk.pts[n - 1].z : 0;
+  const pts = sk.pts.map((p) => { const q = { z: M - p.z, d: p.d }; if (p.fil) q.fil = p.fil; if (p.cham) q.cham = p.cham; return q; }).reverse();
+  for (let i = 0; i < n - 1; i++) if (sk.pts[i].arc) pts[n - 2 - i].arc = sk.pts[i].arc;
+  if (n && Math.abs(sk.pts[0].z) > 1e-9) return { segs: [], errors: ['The sketch must start on the face, at Z0.'], warnings: [], zEnd: M, bad: [], mirror: M, view: [] };
+  const r = sketchContour({ pts }, { ...o, open: true });
+  const un = (q) => [M - q[0], q[1]];
+  return {
+    ...r, mirror: M,
+    view: r.segs.map((g) => (g.type === 'arc' ? { type: 'arc', a: un(g.b), b: un(g.a), c: un(g.c), r: g.r } : { type: 'line', a: un(g.b), b: un(g.a) })).reverse(),
+    bad: [...new Set(r.bad.map((i) => Math.max(0, n - 2 - i)))],
+    errors: r.errors.map((t) => leftWords(t, n))
+  };
+}
+
+/** A rule message written for a right-hand job, reworded for a left-hand tool's mirrored one (n: points in the sketch). */
+export function leftWords(t, n = 0) {
+  let s = t.replace(/arc from point (\d+)/g, (m, k) => 'arc from point ' + Math.max(1, n - Number(k)))
+    .replace(/: point (\d+) goes back/g, (m, k) => ': point ' + Math.max(1, n + 1 - Number(k)) + ' goes back');
+  s = s.replace('gets smaller toward the chuck', 'gets bigger toward the chuck')
+    .replace('drops straight down toward the centre: an undercut a turning tool cannot cut', 'steps straight up toward the chuck: a shoulder a left-hand tool cannot cut from behind')
+    .replace('A step starts smaller than the one before ends: that is an undercut, which a turning tool cannot cut. Make the drop a taper (Taper to), or use Grooving.',
+      'A step starts bigger than the one before ends: a left-hand tool cuts from the chuck end toward the face, so diameters may only get smaller toward the chuck. Make the rise a taper (Taper to), or use a right-hand tool.')
+    .replace('A taper gets smaller toward the chuck', 'A taper gets bigger toward the chuck');
+  return 'Left-hand tool: ' + s;
 }
 
 /** Facts for the tiles, like contourFacts: total length, smallest and largest diameter, and whether any piece is shaped. */

@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom';
 import LathePage from './LathePage.jsx';
 import SketchEditor from './SketchEditor.jsx';
 import { parseSketch, sketchSummary } from './sketch.js';
+import { toolsFor, downAngleOf } from './inserts.js';
 import { ProgramSection } from '../toolpath/fields.jsx';
 import { LatheToolSection, StepsTable } from './fields.jsx';
-import { Num, Section } from '../components/tool/Fields.jsx';
+import { Num, Sel, Section } from '../components/tool/Fields.jsx';
 import { duration } from '../components/tool/Tiles.jsx';
 
 /*
@@ -60,6 +61,12 @@ const SETUP = {
   )
 };
 
+// the steepest taper down the chosen tool follows (as the generator works it out)
+function maxDownOf(v, side) {
+  const t = v.tool !== 'custom' && toolsFor(side)[v.tool];
+  return t ? downAngleOf(t) : Number(v.downAngle) || 0;
+}
+
 // The sketch shape in the settings: what is drawn, and the button that opens the editor over the page.
 function SketchField({ ctx, side }) {
   const [open, setOpen] = useState(false);
@@ -74,7 +81,7 @@ function SketchField({ ctx, side }) {
       <p className="hint">Draw the outline with lines and arcs, round or cut each corner, and type exact sizes. The toolpath follows as you draw.</p>
       {/* over the whole window, outside the settings column so its scrollbar cannot show through */}
       {open && createPortal(
-        <SketchEditor side={side} value={v.sketch} stock={stock} maxDown={side > 0 ? Number(v.downAngle) || 0 : 0}
+        <SketchEditor side={side} value={v.sketch} stock={stock} maxDown={maxDownOf(v, side)} hand={side > 0 && v.hand === 'L' ? 'L' : 'R'}
           onChange={(text) => ctx.edit('sketch', text)} onStock={(name, n) => ctx.edit(name, String(n))} onClose={() => setOpen(false)} />,
         document.body
       )}
@@ -110,7 +117,7 @@ export default function ProfilePage({ op, params, side, id }) {
             <Num name="diaStart" label="Diameter at the face" unit="mm" min="0" step="0.1" shape="taper" />
             <Num name="diaEnd" label={side > 0 ? 'Diameter at the end' : 'Diameter at the bottom'} unit="mm" min="0" step="0.1" shape="taper" />
             <Num name="length" label={what} unit="mm from the face" min="0" step="0.5" shape="plain taper" />
-            <StepsTable side={side} shape="steps" />
+            <StepsTable side={side} shape="steps" maxDown={maxDownOf(ctx.values, side)} hand={side > 0 && ctx.values.hand === 'L' ? 'L' : 'R'} />
             <SketchField ctx={ctx} side={side} />
             <Num name="chamfer" label="Chamfer on the edges" unit="mm, 0 = none" min="0" step="0.1" shape="plain taper steps" />
             <Num name="fillet" label="Radius in the corners" unit="mm, 0 = none" min="0" step="0.1" shape="plain taper steps" />
@@ -123,9 +130,13 @@ export default function ProfilePage({ op, params, side, id }) {
             <Num name="clearance" label="Clearance" unit="mm" min="0" step="0.5" />
             <p className="hint">With both allowances 0 the roughing passes cut to size and there is no finishing pass.</p>
           </Section>
-          <LatheToolSection ctx={ctx} extra={side < 0 ? ['bar'] : ['downAngle']} dia={(r) => (side > 0 ? r.params.stockDia : r.stats.facts.dMax)}>
+          <LatheToolSection ctx={ctx} tools={side} extra={side < 0 ? ['bar', 'downAngle'] : ['downAngle', 'hand', 'relief', 'toolRef']} dia={(r) => (side > 0 ? r.params.stockDia : r.stats.facts.dMax)}
+            custom={<Num name="downAngle" label="Trailing edge" unit={side > 0 ? '° taper down' : '° widening'} min="0" max="60" step="1" />}>
             {side < 0 && <Num name="bar" label="Boring bar diameter" unit="mm" min="0" step="1" />}
-            {side > 0 && <Num name="downAngle" label="Trailing edge clears" unit="° (steepest taper down)" min="0" max="60" step="1" />}
+            {side > 0 && <Sel name="hand" label="Hand" options={[['R', 'Right: cuts toward the chuck'], ['L', 'Left: cuts toward the face']]} />}
+            {side > 0 && ctx.values.hand === 'L' && <Num name="relief" label="Relief groove" unit="mm wide, at the chuck end" min="0" step="0.5" />}
+            {side > 0 && ctx.values.hand === 'L' && <p className="hint">A left-hand tool starts each pass in a relief groove behind the shape and cuts out past the face, so diameters may only get smaller toward the chuck. Cut the groove first with the Grooving page.</p>}
+            {side > 0 && /^mgmn/.test(ctx.values.tool) && <Sel name="toolRef" label="Insert set on" options={[['left', 'Left corner (chuck side)'], ['right', 'Right corner (face side)']]} />}
           </LatheToolSection>
           <ProgramSection />
         </>

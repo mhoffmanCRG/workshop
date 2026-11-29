@@ -13,7 +13,9 @@
  *   sweep: false               the tool's passes do not take material off the drawing (threading)
  *   oneSide: true              what is cut lies on the tool side only (a keyway), so the far half
  *                              shows the stock as it was
- *   tool: { shape: [[dz, dr]...], kind }   the tool outline around its controlled point
+ *   tool: { shape: [[dz, dr]...], kind, cut }   the tool outline around its controlled point; cut: the
+ *            convex pieces of it that remove metal (the insert, a blade), for the "cut so far"
+ *            shading. Without it the whole outline counts, holder and all.
  *   rest: { X, Z }             where the tool is drawn without playback
  *   focus: { X, Z }            what the close-up shows without playback (the feature that matters)
  *   dims: [{ sel, a: [z, r], b: [z, r], text }], levels: [{ axis: 'X' | 'Z', v, text, role, sel? }]
@@ -50,7 +52,7 @@ function prepared(r) {
     from = m;
     return { i: m.i, kind: m.kind, pts };
   });
-  o = { polys, shape };
+  o = { polys, shape, cut: r.scene.tool.cut || [shape] };
   cache.set(r, o);
   return o;
 }
@@ -94,7 +96,7 @@ export function drawLathe(canvas, r, opts, mode) {
   if (!(w > 20 && h > 20)) return;
   if (!r) { message(ctx, c, w, h, 'No toolpath: see the errors.'); return; }
   const s = r.scene, st = s.stock, sel = opts.selected, pose = opts.pose;
-  const { polys, shape } = prepared(r);
+  const { polys, shape, cut } = prepared(r);
   const at = pose || s.rest;
   const zoom = mode === 'zoom';
 
@@ -145,7 +147,7 @@ export function drawLathe(canvas, r, opts, mode) {
       if (q.i > upto || q.kind === 'rapid' || q.pts.length < 2) return;
       let pts = q.pts;
       if (q.i === upto && pose) pts = pts.slice(0, -1).concat([[pose.Z, pose.X]]);
-      sweepPath(swept, shape, pts);
+      cut.forEach((piece) => sweepPath(swept, piece, pts));
     });
     (s.oneSide ? [false] : [false, true]).forEach((mirror) => {
       model(mirror);

@@ -64,8 +64,8 @@ export default function App() {
             <Num name="slowPercent" label="Slow feed" unit="% of the feed" min="5" max="100" step="5" />
             <Num name="clearance" label="Clearance" unit="mm" min="0" step="0.5" />
           </Section>
-          <LatheToolSection ctx={ctx} feeds="blade" nose={false} extra={['bladeWidth', 'toolRef']} dia={(r) => r.params.stockDia}>
-            <Num name="bladeWidth" label="Blade width" unit="mm" min="0" step="0.1" />
+          <LatheToolSection ctx={ctx} feeds="blade" nose={false} tools={1} kind="groove" extra={['bladeWidth', 'toolRef']} dia={(r) => r.params.stockDia}
+            custom={<Num name="bladeWidth" label="Blade width" unit="mm" min="0" step="0.1" />}>
             <Sel name="toolRef" label="Blade set on" options={[['left', 'Left corner (chuck side)'], ['right', 'Right corner (face side)']]} />
           </LatheToolSection>
           <ProgramSection />

@@ -10,6 +10,7 @@ import {
   LATHE_TOOL_DEFAULTS, LATHE_PROGRAM_DEFAULTS, autoSpeeds, checkLathe, checkNumbers, latheSpindleWarnings,
   spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape
 } from '../../../shared/lathe/cutting.js';
+import { applyGroove, grooveEdit, grooveName, grooveParts } from '../../../shared/lathe/inserts.js';
 import { bladeRef, plunge } from '../../../shared/lathe/blade.js';
 
 const DEFAULTS = {
@@ -22,6 +23,7 @@ const DEFAULTS = {
   bottomDia: 25,          // outside: the groove's bottom; inside: its outer diameter
   count: 1,               // grooves in a row toward the chuck
   pitch: 6,               // apart, wall to wall
+  tool: 'mgmn200',        // shared/lathe/inserts.js GROOVE_TOOLS; 'custom' types in the blade width
   bladeWidth: 2,
   toolRef: 'left',        // the blade corner the tool is set on: 'left' (chuck side) | 'right'
   peck: 0.5,              // radial depth per peck, 0 = straight in
@@ -31,7 +33,7 @@ const DEFAULTS = {
   overlap: 25,            // % of the blade width each plunge overlaps the last
   clearance: 1,
   ...LATHE_TOOL_DEFAULTS,
-  noseRadius: 0.1,
+  noseRadius: 0.2,
   feedRough: 0.05,
   feedFinish: 0.04,
   ...LATHE_PROGRAM_DEFAULTS
@@ -45,8 +47,9 @@ function title(p) {
 }
 function fileName(p) { const n = (v) => String(Math.round(v * 100) / 100); return (p.kind === 'id' ? 'igroove' : 'groove') + n(p.width) + 'x' + n(p.bottomDia) + (p.count > 1 ? '-' + p.count : '') + '.ngc'; }
 
-function check(p) {
+function check(p, tool) {
   const e = [], c = checkNumbers(p, e), inside = p.kind === 'id';
+  if (p.tool !== 'custom' && !tool) e.push('Unknown insert.');
   if (!KINDS[p.kind]) e.push('Unknown kind of groove.');
   c.pos('stockDia', 'Stock diameter'); c.pos('stickout', 'Stock out of the chuck');
   if (inside) c.pos('boreDia', 'Bore');
@@ -74,7 +77,8 @@ function check(p) {
 }
 
 function generate(p) {
-  const out = { params: p, errors: check(p), warnings: [], gcode: '' };
+  const tool = applyGroove(p);
+  const out = { params: p, errors: check(p, tool), warnings: [], gcode: '' };
   if (!out.errors.length) autoSpeeds(p, out, p.kind === 'id' ? p.bottomDia : p.stockDia, 'turn');
   if (out.errors.length) return out;
   // blades feed slower than turning tools: the roughing feed from the material is a turning feed
@@ -95,7 +99,9 @@ function generate(p) {
   if (out.errors.length) return out;
   if (p.peck === 0 && Math.abs(rs - rb) > 2 * bw) w.push('A groove deeper than twice the blade width usually needs pecking to clear the chips.');
   if (p.spindleMode === 'css' && inside) w.push('Constant surface speed changes little in a bore; constant speed is simpler.');
-  if (inside) w.push('Inside, the blade must sit on a bar small enough to reach Ø' + fmt(p.boreDia, 1) + ' and deep enough to reach the groove: check it before running.');
+  if (tool && inside && p.boreDia < tool.minBore) w.push('An ' + tool.code + ' bar (MGIVR) usually needs a bore of about Ø' + tool.minBore + ' or more; this one is Ø' + fmt(p.boreDia, 1) + '.');
+  if (tool && !inside && R - rb > tool.reach) w.push('The groove is ' + fmt(R - rb, 1) + ' mm deep from the outside; an ' + tool.code + ' blade holder reaches about ' + tool.reach + ' mm.');
+  if (inside && !tool) w.push('Inside, the blade must sit on a bar small enough to reach Ø' + fmt(p.boreDia, 1) + ' and deep enough to reach the groove: check it before running.');
   latheSpindleWarnings(p, w);
 
   const b = createLatheProgram(p, spindleOf(p));
@@ -106,7 +112,7 @@ function generate(p) {
         (p.count > 1 ? ', ' + p.count + ' of them ' + fmt(p.pitch, 3) + ' apart' : ''),
       'Blade ' + fmt(bw, 2) + ' wide, set on its ' + (p.toolRef === 'right' ? 'right (face side)' : 'left (chuck side)') + ' corner; plunges at F' + fmt(p.feedRough, 3) +
         (p.peck > 0 ? ' in ' + fmt(p.peck, 2) + ' mm pecks' : '') + (finishing ? ', finished at F' + fmt(p.feedFinish, 3) : ''),
-      toolComment(p, 'grooving blade'),
+      tool ? 'Tool: ' + grooveName(tool, s) : toolComment(p, 'grooving blade'),
       spindleComment(p),
       'SETUP: Z0 on the face of the part, X0 on the centre line'
     ],
@@ -162,7 +168,7 @@ function generate(p) {
   out.scene = {
     stock: { r: R, rIn: inside ? rs : 0, z0: 0, z1 },
     part, feat: p.count - 1,
-    tool: { shape: toolShape('blade', { w: bw, ref: p.toolRef, h: Math.abs(rs - rb) + 6, side: s }), kind: 'blade' },
+    tool: { cut: tool ? grooveParts(tool, p.toolRef, s).cut : undefined, shape: tool ? grooveParts(tool, p.toolRef, s).outline : toolShape('blade', { w: bw, ref: p.toolRef, h: Math.abs(rs - rb) + 6, side: s }), kind: 'blade' },
     rest: { X: xClear, Z: zClear },
     focus: { X: (rs + rb) / 2, Z: zR0 - p.width / 2 },
     dims: [
@@ -173,10 +179,11 @@ function generate(p) {
     ],
     levels: [{ axis: 'X', v: rClear, text: 'Clear Ø' + fmt(2 * rClear, 1), role: 'clear' }],
     labels: [{ text: title(p), sel: 'groove' }, { text: fmt(bw, 2) + ' mm blade, ' + plunges + ' plunge' + (plunges > 1 ? 's' : '') }],
-    note: 'Set on the ' + (p.toolRef === 'right' ? 'right' : 'left') + ' corner'
+    note: tool ? tool.code + ', ' + (p.toolRef === 'right' ? 'right' : 'left') + ' corner' : 'Set on the ' + (p.toolRef === 'right' ? 'right' : 'left') + ' corner'
   };
   return out;
 }
 
-const GROOVING = { DEFAULTS, KINDS, title, fileName, generate };
+const applyEdit = (values, name, value) => grooveEdit(values, name, value);
+const GROOVING = { applyEdit, DEFAULTS, KINDS, title, fileName, generate };
 export default GROOVING;

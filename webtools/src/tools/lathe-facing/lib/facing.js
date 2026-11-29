@@ -9,6 +9,7 @@ import {
   LATHE_TOOL_DEFAULTS, LATHE_PROGRAM_DEFAULTS, autoSpeeds, checkLathe, checkNumbers, latheSpindleWarnings,
   spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape, steps
 } from '../../../shared/lathe/cutting.js';
+import { applyTool, toolEdit, toolName, insertParts } from '../../../shared/lathe/inserts.js';
 
 const DEFAULTS = {
   stockDia: 40,
@@ -21,6 +22,7 @@ const DEFAULTS = {
   retract: 0.5,           // pull off the face before coming back out
   clearance: 2,           // outside the stock
   ...LATHE_TOOL_DEFAULTS,
+  tool: 'ccmt06',         // shared/lathe/inserts.js; 'custom' types in the nose radius
   spindleMode: 'css',
   ...LATHE_PROGRAM_DEFAULTS
 };
@@ -28,8 +30,9 @@ const DEFAULTS = {
 function title(p) { return 'Face Ø' + fmt(p.stockDia, 1).replace(/\.0$/, '') + ', ' + fmt(p.depth, 2).replace(/0$/, '') + ' mm off'; }
 function fileName(p) { const n = (v) => String(Math.round(v * 100) / 100); return 'face' + n(p.stockDia) + '-' + n(p.depth) + '.ngc'; }
 
-function check(p) {
+function check(p, tool) {
   const e = [], c = checkNumbers(p, e);
+  if (p.tool !== 'custom' && !tool) e.push('Unknown tool.');
   c.pos('stockDia', 'Stock diameter'); c.nonNeg('boreDia', 'Bore'); c.pos('stickout', 'Stock out of the chuck');
   c.pos('depth', 'Depth to take off'); c.pos('stepdown', 'Depth per pass'); c.nonNeg('finishDepth', 'Finishing pass');
   c.nonNeg('pastCentre', 'Run past the centre'); c.nonNeg('retract', 'Pull-off'); c.nonNeg('clearance', 'Clearance');
@@ -40,7 +43,8 @@ function check(p) {
 }
 
 function generate(p) {
-  const out = { params: p, errors: check(p), warnings: [], gcode: '' };
+  const tool = applyTool(p, 1);
+  const out = { params: p, errors: check(p, tool), warnings: [], gcode: '' };
   if (!out.errors.length) autoSpeeds(p, out, p.stockDia, 'turn');
   if (out.errors.length) return out;
   const w = out.warnings, R = p.stockDia / 2, rIn = p.boreDia / 2;
@@ -51,6 +55,7 @@ function generate(p) {
   const xEnd = rIn > 0 ? rIn - p.pastCentre : -p.pastCentre;
   const xClear = R + p.clearance, zClear = p.depth + p.clearance;
 
+  if (tool && tool.groove && p.stepdown > tool.w / 2) w.push('Taking ' + fmt(p.stepdown, 2) + ' mm a pass is heavy for a ' + tool.w + ' mm grooving insert; keep it to about ' + fmt(tool.w / 2, 2) + ' mm.');
   if (p.stepdown > 2) w.push('More than 2 mm a pass is a heavy facing cut for a small lathe.');
   if (p.spindleMode !== 'css') w.push('At a constant spindle speed the cutting speed falls to nothing at the centre; constant surface speed (G96) gives a more even finish.');
   if (p.pastCentre > 1) w.push('Running far past the centre takes the tool\'s back edge into the face.');
@@ -62,7 +67,7 @@ function generate(p) {
       title(p),
       'Stock Ø' + fmt(p.stockDia, 2) + (rIn > 0 ? ' with a Ø' + fmt(p.boreDia, 2) + ' bore' : '') + ', faced from Z' + fmt(p.depth, 3) + ' to Z0',
       levels.length + ' pass' + (levels.length > 1 ? 'es' : '') + (finishing ? ', the last ' + fmt(p.finishDepth, 3) + ' mm at F' + fmt(p.feedFinish, 3) : '') + ', roughing at F' + fmt(p.feedRough, 3) + ' mm/rev',
-      toolComment(p, 'right-hand turning or facing tool'),
+      tool ? 'Tool: ' + toolName(tool, p.noseRadius, 1) + ', ' + fmt(p.noseRadius, 1) + ' mm nose radius' : toolComment(p, 'right-hand turning or facing tool'),
       spindleComment(p),
       'SETUP: Z0 where the finished face will be (' + fmt(p.depth, 3) + ' mm in from the end), X0 on the centre line'
     ],
@@ -90,7 +95,7 @@ function generate(p) {
   out.scene = {
     stock: { r: R, rIn, z0: p.depth, z1 },
     part: [[0, Math.max(rIn, 0)], [0, R]], feat: 0,
-    tool: { shape: toolShape('turn'), kind: 'turn' },
+    tool: tool ? { shape: insertParts(tool, p.noseRadius, 1).outline, cut: insertParts(tool, p.noseRadius, 1).cut, kind: 'turn' } : { shape: toolShape('turn'), kind: 'turn' },
     rest: { X: xClear, Z: zClear },
     focus: { X: R, Z: 0 },
     dims: [
@@ -103,10 +108,11 @@ function generate(p) {
       { axis: 'Z', v: 0, text: 'Face Z0', role: 'bottom', sel: 'depth' }
     ],
     labels: [{ text: title(p), sel: 'depth' }, { text: levels.length + ' passes' }],
-    note: 'R' + fmt(p.noseRadius, 1) + ' nose'
+    note: (tool ? tool.code + ' ' : '') + 'R' + fmt(p.noseRadius, 1) + ' nose'
   };
   return out;
 }
 
-const FACING = { DEFAULTS, title, fileName, generate };
+const applyEdit = (values, name, value) => toolEdit(values, name, value, 1);
+const FACING = { DEFAULTS, title, fileName, generate, applyEdit };
 export default FACING;

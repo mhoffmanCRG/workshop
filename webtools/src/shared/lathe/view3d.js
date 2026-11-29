@@ -10,7 +10,6 @@
  * is (Z, -r cos t, r sin t), so t = 0 is the tool side.
  */
 import { movePoints } from '../toolpath/view3d.js';
-import { hull } from './drawings.js';
 import { createViewCube } from '../viewcube.js';
 
 function colours() {
@@ -187,10 +186,21 @@ export function createLatheView3d(canvas) {
       const at = pose || s.rest;
       if (at) {
         // the tool outline in its plane, given a little thickness so it reads from any angle
-        const t = 2.5, pts = [];
-        s.shape.forEach(([dz, dr]) => { const q = W(at.Z + dz, at.X + dr); pts.push([q[0], q[1], -t], [q[0], q[1], t]); });
+        // the true outline, hollows and all: both faces and the strip round the edge, as one fill
+        const t = 2.5;
+        const face = (k) => s.shape.map(([dz, dr]) => { const q = W(at.Z + dz, at.X + dr); return proj([q[0], q[1], k]); });
+        const a = face(-t), b = face(t), pieces = [a, b];
+        a.forEach((v, i) => { const j = (i + 1) % a.length; pieces.push([v, a[j], b[j], b[i]]); });
         ctx.fillStyle = c['cutter-3d']; ctx.globalAlpha = 0.6;
-        ctx.beginPath(); hull(pts.map(proj)).forEach((v, i) => { if (i) ctx.lineTo(v[0], v[1]); else ctx.moveTo(v[0], v[1]); }); ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        pieces.forEach((pc) => {
+          // all wound the same way, so that overlapping pieces add up and never cancel
+          let area = 0;
+          pc.forEach((v, i) => { const u = pc[(i + 1) % pc.length]; area += v[0] * u[1] - u[0] * v[1]; });
+          (area < 0 ? pc.slice().reverse() : pc).forEach((v, i) => { if (i) ctx.lineTo(v[0], v[1]); else ctx.moveTo(v[0], v[1]); });
+          ctx.closePath();
+        });
+        ctx.fill('nonzero');
         ctx.globalAlpha = 1;
         poly(s.shape.concat([s.shape[0]]).map(([dz, dr]) => { const q = W(at.Z + dz, at.X + dr); return [q[0], q[1], t]; }), c.text, 1);
       }

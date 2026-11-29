@@ -59,7 +59,7 @@ export default function App() {
             <Num name="retract" label="Pull-off" unit="mm" min="0" step="0.1" />
             <Num name="clearance" label="Clearance outside the stock" unit="mm" min="0" step="0.5" />
           </Section>
-          <LatheToolSection ctx={ctx} dia={(r) => r.params.stockDia} />
+          <LatheToolSection ctx={ctx} tools={1} taper={false} dia={(r) => r.params.stockDia} />
           <ProgramSection />
         </>
       )}
