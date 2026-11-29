@@ -7,7 +7,7 @@
 import { createLatheProgram, fmt } from '../../../shared/lathe/program.js';
 import {
   LATHE_TOOL_DEFAULTS, LATHE_PROGRAM_DEFAULTS, autoSpeeds, checkLathe, checkNumbers, latheSpindleWarnings,
-  spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape, steps
+  spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape, withProblem, steps
 } from '../../../shared/lathe/cutting.js';
 import { applyTool, toolEdit, toolName, insertParts } from '../../../shared/lathe/inserts.js';
 
@@ -42,7 +42,15 @@ function check(p, tool) {
   return e;
 }
 
-function generate(p) {
+// the job from the settings alone, for showing it when there is an error
+const shapeOf = (p) => ({
+  stock: { r: p.stockDia / 2, rIn: p.boreDia / 2, z0: p.depth, z1: -p.stickout },
+  part: [[0, p.boreDia / 2], [0, p.stockDia / 2]], kind: 'turn'
+});
+
+function generate(p) { return withProblem(work(p), () => shapeOf(p)); }
+
+function work(p) {
   const tool = applyTool(p, 1);
   const out = { params: p, errors: check(p, tool), warnings: [], gcode: '' };
   if (!out.errors.length) autoSpeeds(p, out, p.stockDia, 'turn');

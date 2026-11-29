@@ -8,7 +8,7 @@
 import { createLatheProgram, fmt } from '../../../shared/lathe/program.js';
 import {
   LATHE_TOOL_DEFAULTS, LATHE_PROGRAM_DEFAULTS, autoSpeeds, checkLathe, checkNumbers, latheSpindleWarnings,
-  spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape
+  spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape, withProblem
 } from '../../../shared/lathe/cutting.js';
 import { applyGroove, grooveEdit, grooveName, grooveParts } from '../../../shared/lathe/inserts.js';
 import { bladeRef, plunge } from '../../../shared/lathe/blade.js';
@@ -76,7 +76,18 @@ function check(p, tool) {
   return e;
 }
 
-function generate(p) {
+// the job from the settings alone, for showing it when there is an error
+function shapeOf(p) {
+  const inside = p.kind === 'id', rs = (inside ? p.boreDia : p.stockDia) / 2, rb = p.bottomDia / 2;
+  const n = Number.isInteger(p.count) ? Math.max(1, Math.min(p.count, 100)) : 1, pitch = n > 1 ? p.pitch : 0;
+  const part = [[0, rs]];
+  for (let g = 0; g < n; g++) { const zR = p.zGroove - g * pitch, zL = zR - p.width; part.push([zR, rs], [zR, rb], [zL, rb], [zL, rs]); }
+  return { stock: { r: p.stockDia / 2, rIn: inside ? rs : 0, z0: 0, z1: -p.stickout }, part, mark: [p.zGroove - p.width / 2, (rs + rb) / 2], kind: 'blade' };
+}
+
+function generate(p) { return withProblem(work(p), () => shapeOf(p)); }
+
+function work(p) {
   const tool = applyGroove(p);
   const out = { params: p, errors: check(p, tool), warnings: [], gcode: '' };
   if (!out.errors.length) autoSpeeds(p, out, p.kind === 'id' ? p.bottomDia : p.stockDia, 'turn');
@@ -95,8 +106,8 @@ function generate(p) {
 
   const z1 = -p.stickout;
   const zLast = p.zGroove - (p.count - 1) * p.pitch - p.width;
-  if (zLast < z1 + 1) out.errors.push('The last groove reaches the chuck jaws: give more stock out of the chuck.');
-  if (out.errors.length) return out;
+  // an error about the setup: the toolpath is still worked out, for the simulation only (withProblem)
+  if (zLast < z1 + 1) { out.errors.push('The last groove reaches the chuck jaws: give more stock out of the chuck.'); out.marks = [[z1, R]]; }
   if (p.peck === 0 && Math.abs(rs - rb) > 2 * bw) w.push('A groove deeper than twice the blade width usually needs pecking to clear the chips.');
   if (p.spindleMode === 'css' && inside) w.push('Constant surface speed changes little in a bore; constant speed is simpler.');
   if (tool && inside && p.boreDia < tool.minBore) w.push('An ' + tool.code + ' bar (MGIVR) usually needs a bore of about Ø' + tool.minBore + ' or more; this one is Ø' + fmt(p.boreDia, 1) + '.');

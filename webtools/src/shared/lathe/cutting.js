@@ -161,6 +161,41 @@ export function endLathe(b, p, xClear, zClear) {
   b.raw('M30');
 }
 
+/*
+ * What a lathe page shows when its settings give an error (ToolPage and engine.js):
+ *   - an error about the setup with the job itself sound (the cut reaching the jaws, the axis too slow)
+ *     still gets its toolpath, to simulate and see what is wrong; the page keeps a program with errors
+ *     from the machine. The generator notes where the trouble is in out.marks ([[z, r]]).
+ *   - an error that leaves no toolpath gets a problem scene (out.problem): a result with no moves that
+ *     shows the stock and the shape as entered, with a ring at each mark.
+ * shape(): { stock: { r, rIn, z0, z1 }, part: [[z, r]...], mark: [z, r] (where the job is, ringed when
+ * the error gives no place of its own), kind } from the settings alone, or null when they cannot be drawn.
+ */
+export function withProblem(out, shape) {
+  if (!out.errors.length) return out;
+  if (out.gcode && out.scene) { out.scene.marks = out.marks || []; return out; }
+  if (out.problem) return out;
+  try {
+    const sh = shape();
+    const nums = (a) => a.every((v) => typeof v === 'number' && isFinite(v));
+    if (!sh || !nums([sh.stock.r, sh.stock.z0, sh.stock.z1]) || !(sh.stock.r > 0) || !(sh.stock.z1 < sh.stock.z0) ||
+      !sh.part.every(nums) || sh.part.length > 2000) return out;
+    if (!(sh.stock.rIn >= 0 && sh.stock.rIn < sh.stock.r)) sh.stock.rIn = 0;      // a bore that cannot be: the stock drawn solid
+    const marks = (out.marks || (sh.mark ? [sh.mark] : [])).filter(nums);
+    const f = marks[0] || sh.part[0] || [sh.stock.z0, sh.stock.r];
+    out.problem = {
+      scene: {
+        stock: sh.stock, part: sh.part, feat: 0, marks,
+        tool: { shape: [[0, 0]], kind: sh.kind || 'turn' },
+        rest: null, focus: { X: f[1], Z: f[0] }, dims: [], levels: [],
+        labels: [{ text: 'No toolpath: ' + (marks.length ? 'look at the red ring, and see the errors' : 'see the errors') }, { text: 'The job as entered' }]
+      },
+      program: { start: { X: sh.stock.r + 2, Z: sh.stock.z0 + 2 }, moves: [] }
+    };
+  } catch (err) { /* nothing to show */ }
+  return out;
+}
+
 export function toolComment(p, kind) {
   return 'Tool: ' + kind + (p.noseRadius > 0 ? ', ' + fmt(p.noseRadius, 2) + ' mm nose radius' : '') + ', ' + (INSERTS[p.insert] || INSERTS.carbide).label.toLowerCase();
 }

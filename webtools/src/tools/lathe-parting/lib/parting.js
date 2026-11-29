@@ -9,7 +9,7 @@
 import { createLatheProgram, fmt } from '../../../shared/lathe/program.js';
 import {
   LATHE_TOOL_DEFAULTS, LATHE_PROGRAM_DEFAULTS, autoSpeeds, checkLathe, checkNumbers, latheSpindleWarnings,
-  spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape
+  spindleOf, spindleComment, startLathe, endLathe, toolComment, toolShape, withProblem
 } from '../../../shared/lathe/cutting.js';
 import { applyGroove, grooveEdit, grooveName, grooveParts } from '../../../shared/lathe/inserts.js';
 import { bladeRef, plunge } from '../../../shared/lathe/blade.js';
@@ -55,7 +55,15 @@ function check(p, tool) {
   return e;
 }
 
-function generate(p) {
+// the job from the settings alone, for showing it when there is an error
+const shapeOf = (p) => ({
+  stock: { r: p.stockDia / 2, rIn: p.boreDia / 2, z0: 0, z1: -p.stickout },
+  part: [[0, p.stockDia / 2], [-p.length, p.stockDia / 2], [-p.length, p.boreDia / 2]], mark: [-p.length, p.stockDia / 2], kind: 'blade'
+});
+
+function generate(p) { return withProblem(work(p), () => shapeOf(p)); }
+
+function work(p) {
   const tool = applyGroove(p);
   const out = { params: p, errors: check(p, tool), warnings: [], gcode: '' };
   if (!out.errors.length) autoSpeeds(p, out, p.stockDia, 'blade');
@@ -67,7 +75,8 @@ function generate(p) {
   const rClear = R + p.clearance, xClear = R + p.clearance, zClear = 2;
   const z1 = -p.stickout;
   if (zl < z1 + 1) out.errors.push('The cut is ' + fmt(p.length + bw, 1) + ' mm out with the blade, more than the stock sticks out of the chuck: the blade would hit the jaws.');
-  if (out.errors.length) return out;
+  // an error about the setup: the toolpath is still worked out, for the simulation only (withProblem)
+  if (out.errors.length) out.marks = [[z1, R]];
   if (zl - z1 > 3 * p.stockDia) w.push('Parting off a long way from the chuck lets the bar spring; part off close to the jaws where you can.');
   if (p.spindleMode !== 'css') w.push('At a constant spindle speed the cutting speed falls as the blade nears the centre; constant surface speed (G96) keeps it up, to the limit.');
   if (tool && R - rEnd > tool.reach) w.push('Parting Ø' + fmt(p.stockDia, 1) + ' takes ' + fmt(R - rEnd, 1) + ' mm of reach; an ' + tool.code + ' blade holder reaches about ' + tool.reach + ' mm (about Ø' + 2 * tool.reach + ' bar).');

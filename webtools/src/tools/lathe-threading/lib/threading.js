@@ -11,7 +11,7 @@ import THREAD from '../../thread/lib/thread.js';
 import { createLatheProgram, fmt } from '../../../shared/lathe/program.js';
 import {
   LATHE_TOOL_DEFAULTS, LATHE_PROGRAM_DEFAULTS, autoSpeeds, checkLathe, checkNumbers, latheSpindleWarnings,
-  spindleComment, startLathe, endLathe, toolComment, toolShape, rpmFor
+  spindleComment, startLathe, endLathe, toolComment, toolShape, rpmFor, withProblem
 } from '../../../shared/lathe/cutting.js';
 
 // The lathe's Z axis (~/linuxcnc/configs/lathe/mesa.ini [AXIS_Z]): it must reach the thread's speed
@@ -121,7 +121,18 @@ export function g76Passes(depth, first, degression, compound, spring) {
   return out;
 }
 
-function generate(p) {
+// the job from the settings alone, for showing it when there is an error: the threaded length at its root
+function shapeOf(p) {
+  const g = geometry(p), inside = p.kind === 'internal', rc = g.crest / 2, rr = g.root / 2;
+  return {
+    stock: { r: inside ? p.stockDia / 2 : rc, rIn: inside ? rc : 0, z0: 0, z1: -p.stickout },
+    part: [[p.zStart, rc], [p.zStart, rr], [p.zStart - p.length, rr], [p.zStart - p.length, rc]], mark: [p.zStart - p.length / 2, rc], kind: 'thread'
+  };
+}
+
+function generate(p) { return withProblem(work(p), () => shapeOf(p)); }
+
+function work(p) {
   const out = { params: p, errors: check(p), warnings: [], gcode: '' };
   if (out.errors.length) return out;
   const g = geometry(p), inside = p.kind === 'internal', s = inside ? -1 : 1, left = p.hand === 'left';
@@ -136,8 +147,8 @@ function generate(p) {
   const vz = g.lead * rpm / 60, accDist = vz * vz / (2 * Z_MAX_ACC);
   if (vz > Z_MAX_VEL) out.errors.push('At ' + rpm + ' rpm the Z axis would have to move ' + fmt(vz, 0) + ' mm/s, faster than its ' + Z_MAX_VEL + ' mm/s: lower the spindle speed.');
   const z1 = -p.stickout, zEndThread = p.zStart - p.length;
-  if (zEndThread < z1 + 1) out.errors.push('The thread reaches the chuck jaws: give more stock out of the chuck.');
-  if (out.errors.length) return out;
+  // errors about the setup: the toolpath is still worked out, for the simulation only (withProblem)
+  if (zEndThread < z1 + 1) { out.errors.push('The thread reaches the chuck jaws: give more stock out of the chuck.'); out.marks = [[z1, inside ? p.stockDia / 2 : g.crest / 2]]; }
   if (p.runIn < 1.5 * accDist + g.lead) w.push('The run-in (' + fmt(p.runIn, 1) + ' mm) is short: the Z axis needs about ' + fmt(accDist, 2) + ' mm to reach ' + fmt(vz, 1) + ' mm/s, plus a turn to pick up the index. Make it at least ' + fmt(1.5 * accDist + g.lead, 1) + ' mm.');
   if (left) w.push('Left hand: the cut starts at Z' + fmt(zEndThread, 2) + ' and runs toward the face, so there must be a relief groove there at least ' + fmt(1.5 * accDist + g.lead, 1) + ' mm wide for the tool to start in.');
   else if (p.taperOut === 0) w.push('With no run-out taper the thread stops dead at Z' + fmt(zEndThread, 2) + ': cut a relief groove there, or set a run-out.');
