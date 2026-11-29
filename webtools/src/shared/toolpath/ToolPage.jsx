@@ -134,6 +134,8 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
   }, []);
 
   const ok = !!(result && !result.errors.length);
+  // a program with errors still simulates (sim), but is not sent, downloaded or copied (ok)
+  const sim = !!(result && result.gcode);
   const name = op.title(params.toParams(values));
   useEffect(() => { document.title = name + ' G-code'; }, [name]);
 
@@ -170,7 +172,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
 
   function onTile(tid) {
     const e = engineRef.current;
-    if (!ok || !e) return;
+    if (!sim || !e) return;
     if (tid === 'time') {
       const hide = !timeHidden;
       setTimeHidden(hide);
@@ -191,7 +193,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
     if (!e) return;
     e.view3d.show[key] = checked;
     e.view3d.draw();
-    if (key === 'zero') { e.showZero = checked; if (ok) e.redraw2d(); }
+    if (key === 'zero') { e.showZero = checked; if (sim) e.redraw2d(); }
   }
 
   function download() {
@@ -261,7 +263,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
         <section className="results">
           <div className="views">
             <div className="tiles-block">
-              <Tiles items={ok ? tiles(result, !timeHidden) : null} selected={selected} onSelect={onTile} />
+              <Tiles items={sim ? tiles(result, !timeHidden) : null} selected={selected} onSelect={onTile} />
               <p className="hint tiles-hint">Click a tile to show it on the drawings, or the run time tile to open the time calculator. Click it again to hide it.</p>
             </div>
             <figure className="view3d">
@@ -291,7 +293,7 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
           </div>
 
           <div className="panel player">
-            <button type="button" disabled={!ok} onClick={() => engineRef.current?.togglePlay()}>{playState.on ? 'Pause' : 'Simulate'}</button>
+            <button type="button" disabled={!sim} onClick={() => engineRef.current?.togglePlay()}>{playState.on ? 'Pause' : 'Simulate'}</button>
             <button type="button" className="quiet" disabled={!playState.active}
               onClick={() => { engineRef.current?.stopPlayback(); refreshRef.current(); }}>Stop</button>
             <label className="inline">Speed{' '}
@@ -302,14 +304,14 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
                 <option value="10">10&times;</option>
               </select>
             </label>
-            <input type="range" ref={el.scrub} min="0" max="1000" step="1" defaultValue="0" disabled={!ok}
+            <input type="range" ref={el.scrub} min="0" max="1000" step="1" defaultValue="0" disabled={!sim}
               aria-label="Position in the program" onChange={(e) => engineRef.current?.scrubTo(e.target.value)} />
             <output ref={el.playInfo} className="play-info">{IDLE_INFO}</output>
           </div>
 
           <MachineFollow engineRef={engineRef} refreshRef={refreshRef} axes={axes} />
 
-          <TimeCalc ref={timePanel} result={ok ? result : null} hidden={timeHidden} rows={timeRows} note={timeNote} />
+          <TimeCalc ref={timePanel} result={sim ? result : null} hidden={timeHidden} rows={timeRows} note={timeNote} />
 
           {extra && extra(ok ? result : null)}
 
@@ -319,11 +321,12 @@ export default function ToolPage({ op, params, id, shapeKey, heading, about, set
               <ControllerPicker />
               <input type="text" aria-label="File name" spellCheck={false} value={fileName}
                 onChange={(e) => { setFileName(e.target.value); fileNameEdited.current = e.target.value.trim() !== ''; }} />
+              {sim && !ok && <span className="msg error" title="Fix the errors to send, download or copy this program">Has errors: simulation only</span>}
               <button type="button" disabled={!ok} onClick={download}>Download</button>
               <button type="button" className="quiet" disabled={!ok} onClick={copy}>{copyLabel}</button>
             </div>
             <div className="code-wrap">
-              <textarea ref={el.gcode} readOnly spellCheck={false} wrap="off" value={ok ? result.gcode : ''}
+              <textarea ref={el.gcode} readOnly spellCheck={false} wrap="off" value={sim ? result.gcode : ''}
                 onScroll={() => { const e = engineRef.current; if (e && e.play.active) e.placeLineMark(false); }} />
               <div ref={el.lineMark} className="line-mark" hidden />
             </div>

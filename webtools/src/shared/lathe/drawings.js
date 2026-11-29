@@ -196,8 +196,18 @@ export function drawLathe(canvas, r, opts, mode) {
     ctx.setLineDash([]);
   }
 
+  // ---- where the shape breaks a rule (a result with errors, r.problem): a red ring on both halves
+  if (s.marks && s.marks.length) {
+    const red = getComputedStyle(document.documentElement).getPropertyValue('--error-line').trim() || '#c9372c';
+    s.marks.forEach(([z, q]) => [1, -1].forEach((sg) => {
+      ctx.beginPath(); ctx.arc(X(z), Y(sg * q), 10, 0, 2 * Math.PI);
+      ctx.globalAlpha = 0.2; ctx.fillStyle = red; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = red; ctx.lineWidth = 2; ctx.stroke();
+    }));
+  }
+
   // ---- levels
-  const role = { clear: c.muted, retract: c.finish, level: c.rough, bottom: c.cut, top: c.muted };
+  const role ={ clear: c.muted, retract: c.finish, level: c.rough, bottom: c.cut, top: c.muted };
   (s.levels || []).forEach((l) => {
     const on = l.sel && l.sel === sel, colour = on ? c.mark : role[l.role] || c.muted;
     ctx.setLineDash(l.role === 'level' ? [2, 3] : [5, 4]); ctx.strokeStyle = colour; ctx.lineWidth = on ? 1.6 : 1;

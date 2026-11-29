@@ -63,6 +63,12 @@ export function buildContour(o) {
   // q may not fall going deeper, except along a taper the tool's trailing edge can follow
   // 90° or more: a flat-fronted (grooving) tool, which may also drop straight down, its face-side corner cutting
   const maxDown = o.maxDown || 0, flat = maxDown >= 90;
+  // where a broken rule is, in the program's Z (o.zReal: a left-hand tool's mirrored frame turned back);
+  // marks: the spots, in (z, q) in the contour's own frame, for drawing
+  const marks = [];
+  const where = (i) => { const zr = o.zReal ? o.zReal(pts[i][0]) : pts[i][0], zl = o.zReal ? o.zReal(pts[i - 1][0]) : pts[i - 1][0];
+    marks.push([(pts[i][0] + pts[i - 1][0]) / 2, (pts[i][1] + pts[i - 1][1]) / 2]);
+    return ' Where: ' + (Math.abs(zr - zl) < 1e-9 ? 'at Z' + fmt(zr, 2) : 'from Z' + fmt(Math.max(zr, zl), 2) + ' to Z' + fmt(Math.min(zr, zl), 2)) + '.'; };
   for (let i = 1; i < pts.length; i++) {
     const dq = pts[i - 1][1] - pts[i][1], dz = pts[i - 1][0] - pts[i][0];
     if (dq < -1e-9 && slope) {
@@ -70,7 +76,7 @@ export function buildContour(o) {
       const up = dz <= 1e-9 ? 90 : Math.atan2(-dq, dz) * 180 / Math.PI;
       if (up > maxUp + 1e-6) {
         errors.push((s > 0 ? 'A step gets bigger toward the chuck ' + (up >= 90 - 1e-9 ? 'with a square shoulder' : 'at ' + fmt(up, 1) + '°') : 'The bore narrows going deeper in ' + (up >= 90 - 1e-9 ? 'with a square shoulder' : 'at ' + fmt(up, 1) + '°')) +
-          ', steeper than the neutral tool can follow (' + fmt(maxUp, 1) + '°): its main edge leans toward the chuck. Make the rise a taper (a short step with Taper to), or use a right-hand tool.');
+          ', steeper than the neutral tool can follow (' + fmt(maxUp, 1) + '°): its main edge leans toward the chuck. Make the rise a taper (a short step with Taper to), or use a right-hand tool.' + where(i));
         break;
       }
       continue;
@@ -78,15 +84,15 @@ export function buildContour(o) {
     if (dq <= 1e-9) continue;
     if (dz <= 1e-9) {
       if (flat) continue;
-      errors.push(s > 0
+      errors.push((s > 0
         ? 'A step starts smaller than the one before ends: that is an undercut, which a turning tool cannot cut. Make the drop a taper (Taper to), or use Grooving.'
-        : 'The bore must narrow (or stay the same) going deeper in: an undercut cannot be bored with a boring bar. Use Grooving (inside) for that.');
+        : 'The bore must narrow (or stay the same) going deeper in: an undercut cannot be bored with a boring bar. Use Grooving (inside) for that.') + where(i));
       break;
     }
     const ang = Math.atan2(dq, dz) * 180 / Math.PI;
     if (ang > maxDown + 1e-6) {
       errors.push((s > 0 ? 'A taper gets smaller toward the chuck at ' : 'The bore gets wider going deeper in at ') + fmt(ang, 1) + '°, steeper than the ' + (s > 0 ? 'tool' : 'bar') +
-        ' can follow (' + fmt(maxDown, 0) + '°, from the tool under Tool and spindle). Make it longer or less steep' + (s > 0 ? '.' : ', or use Grooving (inside).'));
+        ' can follow (' + fmt(maxDown, 0) + '°, from the tool under Tool and spindle). Make it longer or less steep' + (s > 0 ? '.' : ', or use Grooving (inside).') + where(i));
       break;
     }
   }
@@ -94,7 +100,7 @@ export function buildContour(o) {
     errors.push(s > 0 ? 'A step is bigger than the stock.' : 'A step is smaller than the drilled hole.');
   }
   if (s > 0 && pts[0][1] < 0) errors.push('Diameters cannot be negative.');
-  if (errors.length) return { segs: [], errors, warnings, zEnd: z };
+  if (errors.length) return { segs: [], errors, warnings, zEnd: z, marks };
 
   // corners: a chamfer where the outline turns over an edge, a radius where it turns into a corner
   const virt = [o.zFace, pts[0][1] - 1e6];            // the face, below the first edge

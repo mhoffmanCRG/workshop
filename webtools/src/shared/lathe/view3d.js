@@ -14,7 +14,7 @@ import { createViewCube } from '../viewcube.js';
 
 function colours() {
   const cs = getComputedStyle(document.documentElement), c = {};
-  ['metal', 'metal-edge', 'cut', 'finish', 'rough', 'muted', 'text', 'panel', 'cutter-3d', 'axis-x', 'axis-z'].forEach((k) => {
+  ['metal', 'metal-edge', 'cut', 'finish', 'rough', 'muted', 'text', 'panel', 'cutter-3d', 'axis-x', 'axis-z', 'error-line'].forEach((k) => {
     c[k] = cs.getPropertyValue('--' + k).trim();
   });
   return c;
@@ -89,7 +89,7 @@ export function createLatheView3d(canvas) {
         slots.push(lines);
       }
     }
-    return { paths, stockProfile, inner, part: s.slot ? null : s.part || null, slots, feat: s.feat || 0, helix, centre, size, shape: s.tool.shape, rest: s.rest };
+    return { paths, stockProfile, inner, part: s.slot ? null : s.part || null, slots, feat: s.feat || 0, helix, centre, size, shape: s.tool.shape, rest: s.rest, marks: s.marks || null };
   }
 
   function draw() {
@@ -164,6 +164,15 @@ export function createLatheView3d(canvas) {
         });
       }
       if (s.helix && (!pose || !pose.move || pose.move.done > s.feat)) poly(s.helix, c.cut, 1);
+    }
+    // where the shape breaks a rule (a result with errors): a red ring round the spindle there, and a dot on the tool side
+    if (s.marks) {
+      s.marks.forEach(([z, r]) => {
+        if (r > 1e-6) poly(ring(z, r), c['error-line'], 2.5);
+        const v = proj(W(z, r));
+        ctx.globalAlpha = 0.25; ctx.fillStyle = c['error-line']; ctx.beginPath(); ctx.arc(v[0], v[1], 10, 0, 2 * Math.PI); ctx.fill(); ctx.globalAlpha = 1;
+        ctx.strokeStyle = c['error-line']; ctx.lineWidth = 2; ctx.setLineDash([]); ctx.stroke();
+      });
     }
     if (show.path) {
       const style = { rapid: [c.muted, 1, [4, 4]], move: [c.finish, 1.2], cut: [c.cut, 1.6], finish: [c.finish, 1.6] };

@@ -12,7 +12,7 @@ import {
 } from './cutting.js';
 import { parseSteps, buildContour, roughPasses, finishPass, flatFinish, flatGouge, partOutline, contourFacts, stepsText } from './contour.js';
 import { applyTool, toolEdit, toolName, handParts, upAngleOf, hasNeutral, toolsFor } from './inserts.js';
-import { parseSketch, sketchContourHand, leftWords, sketchFacts, sketchSummary, sketchText, DEFAULT_SKETCH } from './sketch.js';
+import { parseSketch, sketchContourHand, sketchOutline, leftWords, sketchFacts, sketchSummary, sketchText, DEFAULT_SKETCH } from './sketch.js';
 
 // "An MGMN", "A DCMT": the article for a code read out letter by letter
 const an = (code) => (/^[AEFHILMNORSX]/.test(code) ? 'An ' : 'A ');
@@ -80,6 +80,35 @@ function stepsOf(p, side) {
   return { steps: [{ dA: p.dia, dB: p.dia, L: p.length }] };
 }
 
+/*
+ * What the views show when the outline breaks a rule: the stock, the shape as entered (not cut) and a
+ * mark where each rule breaks, in the shape of a result with no moves, so the 3D view and the drawings
+ * draw it as they draw any other. marks: [[z, r]].
+ */
+function problemScene(p, st, steps, marks, side) {
+  const inside = side < 0, rStock = p.stockDia / 2, z1 = -p.stickout;
+  let part;
+  if (st.sketch) part = sketchOutline(st.sketch, inside ? -1 : 1);
+  else {
+    part = [[0, steps[0].dA / 2]];
+    let z = 0;
+    steps.forEach((q) => { if (Math.abs(part[part.length - 1][1] - q.dA / 2) > 1e-9) part.push([z, q.dA / 2]); z -= q.L; part.push([z, q.dB / 2]); });
+  }
+  const last = part[part.length - 1];
+  part.push([last[0], inside ? p.preBore / 2 : rStock]);
+  const first = marks[0] || [last[0], last[1]];
+  return {
+    scene: {
+      stock: { r: rStock, rIn: inside ? p.preBore / 2 : 0, z0: 0, z1 },
+      part, feat: 0, marks,
+      tool: { shape: [[0, 0]], kind: inside ? 'bore' : 'turn' },
+      rest: null, focus: { X: first[1], Z: first[0] }, dims: [], levels: [],
+      labels: [{ text: 'No toolpath: ' + (marks.length ? 'the problem is ringed in red' : 'see the errors') }, { text: 'The shape as entered' }]
+    },
+    program: { start: { X: rStock + 2, Z: 2 }, moves: [] }
+  };
+}
+
 export function makeProfileOp(side) {
   const shapes = SHAPES[side], inside = side < 0;
 
@@ -122,7 +151,23 @@ export function makeProfileOp(side) {
     return e;
   }
 
+  // Any error that leaves a shape to show brings a problem scene: the stock, the shape as entered and
+  // (out.marks, [[z, r]], or the outline's own) a ring where the trouble is.
   function generate(p) {
+    const out = work(p);
+    // an error found with the outline sound (the jaws, the relief groove) still gets its toolpath, to simulate and see
+    // what is wrong; the page does not send, download or copy a program with errors
+    if (out.errors.length && out.gcode && out.scene) out.scene.marks = out.marks || [];
+    if (out.errors.length && !out.gcode && !out.problem) {
+      try {
+        const st = stepsOf(p, side);
+        if (st.steps && st.steps.length && p.stockDia > 0 && p.stickout > 0 && (side > 0 || p.preBore > 0)) out.problem = problemScene(p, st, st.steps, out.marks || [], side);
+      } catch (err) { /* nothing to show */ }
+    }
+    return out;
+  }
+
+  function work(p) {
     const st = stepsOf(p, side), tool = applyTool(p, side);
     const out = { params: p, errors: check(p, st, tool), warnings: [], gcode: '' };
     const steps = st.steps || [];
@@ -140,9 +185,12 @@ export function makeProfileOp(side) {
     const M = -total, zReal = (z) => (left ? M - z : z);
     const contour = st.sketch
       ? sketchContourHand(st.sketch, { side, qStock, maxDown: p.downAngle, maxUp, hand: left ? 'L' : 'R', runOff: p.clearance })
-      : buildContour({ side, zFace: 0, steps: left ? steps.slice().reverse().map((q) => ({ dA: q.dB, dB: q.dA, L: q.L })) : steps, qStock, chamfer: p.chamfer, fillet: p.fillet, maxDown: p.downAngle, maxUp, open: left, runOff: p.clearance });
+      : buildContour({ side, zFace: 0, steps: left ? steps.slice().reverse().map((q) => ({ dA: q.dB, dB: q.dA, L: q.L })) : steps, qStock, chamfer: p.chamfer, fillet: p.fillet, maxDown: p.downAngle, maxUp, open: left, runOff: p.clearance, zReal });
     out.errors.push(...(left && !st.sketch ? contour.errors.map((t) => leftWords(t)) : contour.errors));
-    if (out.errors.length) return out;
+    if (out.errors.length) {
+      out.problem = problemScene(p, st, steps, (contour.marks || []).map(([z, q]) => [st.sketch ? z : zReal(z), Math.abs(q)]), side);
+      return out;
+    }
     w.push(...contour.warnings);
     const segs = contour.segs, facts = st.sketch ? sketchFacts(st.sketch, segs) : contourFacts(steps, segs), zEnd = left ? M : contour.zEnd;
     const z1 = -p.stickout;
@@ -159,17 +207,19 @@ export function makeProfileOp(side) {
     if (left) {
       const need = width ? width + aZ + 0.3 : Math.max(1, aZ + 0.3 + 2 * rc);
       if (p.relief < need) out.errors.push('The relief groove must be at least ' + fmt(need, 1) + ' mm wide for this tool to start in.');
-      else if (M - p.relief < z1 + 0.5) out.errors.push('The relief groove behind the shape (to Z' + fmt(M - p.relief, 1) + ') reaches the chuck jaws: give more stock out of the chuck.');
+      if (out.errors.length) out.marks = [[M - p.relief / 2, steps.length ? steps[steps.length - 1].dB / 2 : rStock]];   // the relief groove
+      else if (M - p.relief < z1 + 0.5 && (out.marks = [[z1, rStock]])) out.errors.push('The relief groove behind the shape (to Z' + fmt(M - p.relief, 1) + ') reaches the chuck jaws: give more stock out of the chuck.');
     } else if (!inside) {
       // a neutral tool's cut ends climbing to the stock past the end of the part
       const zCut = Math.min(zEnd, segs[segs.length - 1].b[0]), past = zEnd - zCut > 0.05;
       if (zCut - p.allowZ < z1 + 0.5) out.errors.push(past ? 'The cut climbs to the stock at ' + fmt(maxUp, 1) + '° past the end of the part, to Z' + fmt(zCut, 1) + ', further than the stock sticks out of the chuck (' + fmt(p.stickout, 1) + ' mm): the tool would hit the jaws.'
         : 'The part (' + fmt(facts.total, 1) + ' mm) is longer than the stock sticks out of the chuck (' + fmt(p.stickout, 1) + ' mm): the tool would hit the jaws.');
+      if (out.errors.length) out.marks = [[z1, rStock]];      // the jaws
       else if (zCut < z1 + 3) w.push('The tool comes within ' + fmt(zCut - z1, 1) + ' mm of the chuck jaws.');
     } else if (-zEnd > p.stickout) {
       w.push('The bore goes deeper than the stock sticks out of the chuck. That is fine if the stock is that long inside the jaws.');
     }
-    if (out.errors.length) return out;
+    // these errors (out.marks) are about the setup, not the outline: the toolpath is still worked out, for the simulation only
     if (tool && inside && tool.minBar && p.bar < tool.minBar) w.push(an(tool.code) + tool.code + ' insert does not come on a bar thinner than about Ø' + tool.minBar + '.');
     if (tool && tool.radii.indexOf(p.noseRadius) === -1) w.push(an(tool.code) + tool.code + ' insert usually comes with a ' + tool.radii.join(', ') + ' mm nose radius.');
     if (p.noseRadius > 0 && p.feedRough > 0.6 * p.noseRadius) w.push('The roughing feed (' + fmt(p.feedRough, 2) + ' mm/rev) is heavy for a ' + fmt(p.noseRadius, 1) + ' mm nose radius and may chip it; keep it under about ' + fmt(0.6 * p.noseRadius, 2) + ' mm/rev, or use a bigger radius.');

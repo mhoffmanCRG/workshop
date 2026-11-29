@@ -306,7 +306,7 @@ export default function SketchEditor({ side = 1, value, stock, maxDown, maxUp = 
       const a = [pts[i].z, pts[i].d / 2], b = [pts[i + 1].z, pts[i + 1].d / 2];
       const on = sel && sel.t === 'seg' && sel.i === i, hov = mouse.current && mouse.current.seg === i && tool !== 'line';
       ctx.strokeStyle = bad.has(i) ? col['error-line'] : on ? col.mark : hov ? col.accent : col.text;
-      ctx.lineWidth = on || hov ? 2 : 1; ctx.setLineDash(segs.length ? [5, 3] : []);
+      ctx.lineWidth = bad.has(i) ? 3 : on || hov ? 2 : 1; ctx.setLineDash(segs.length ? [5, 3] : []);
       ctx.beginPath();
       const g2 = pts[i].arc ? arcThrough(a, b, pts[i].arc * side) : null;
       if (g2) {
@@ -318,6 +318,15 @@ export default function SketchEditor({ side = 1, value, stock, maxDown, maxUp = 
       } else { const pa = S(a[0], a[1]), pb = S(b[0], b[1]); ctx.moveTo(pa[0], pa[1]); ctx.lineTo(pb[0], pb[1]); }
       ctx.stroke(); ctx.setLineDash([]);
     }
+    // where each broken rule breaks: a red ring, so even a short piece (or a corner) shows, the mirror half too
+    (check.marks || []).forEach((m) => {
+      [1].concat(full ? [-1] : []).forEach((k) => {
+        const c = S(m[0], side * m[1] * k);
+        ctx.strokeStyle = col['error-line']; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(c[0], c[1], 9, 0, 2 * Math.PI); ctx.stroke();
+        ctx.globalAlpha = 0.18; ctx.fillStyle = col['error-line']; ctx.fill(); ctx.globalAlpha = 1;
+      });
+    });
     // up to the stock from the last point
     if (pts.length) {
       const l = pts[pts.length - 1], a = S(l.z, l.d / 2), b = S(l.z, side > 0 ? R : Rh);

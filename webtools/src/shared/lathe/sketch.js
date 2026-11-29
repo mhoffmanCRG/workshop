@@ -83,7 +83,8 @@ function arcPoints(g, step) {
 
 /**
  * The contour pieces of a sketch. o: { side, qStock, maxDown (degrees) }.
- * Returns { segs, errors, warnings, zEnd, bad: [index of the piece from point i that breaks a rule] }.
+ * Returns { segs, errors, warnings, zEnd, bad: [index of the piece from point i that breaks a rule],
+ * marks: [(z, q) where each broken rule breaks, for drawing] }.
  */
 export function sketchContour(sk, o) {
   const s = o.side, errors = [], warnings = [], bad = new Set();
@@ -170,39 +171,47 @@ export function sketchContour(sk, o) {
 
   // rules along the finished outline: never back toward the face, no undercut, no fall steeper than the tool clears
   const maxDown = o.maxDown || 0, flat = maxDown >= 90;     // 90°: a flat-fronted (grooving) tool, drops allowed
+  // a broken rule: the piece marked, the spot it breaks at kept for drawing (marks, in (z, q)), and where it is said in the message,
+  // in the sketch's own numbering and Z (o.mirror: a left-hand tool's mirrored frame, z -> M - z, the points in reverse)
+  const n = P.length, M = o.mirror, zOwn = (z) => (M === undefined ? z : M - z);
+  const marks = [];
+  const broke = (who, at, msg) => {
+    if (who !== null) bad.add(who);
+    marks.push(at);
+    const i = who === null ? null : M === undefined ? who : n - 2 - who;
+    fail(msg + ' Where: ' + (i === null ? 'a corner' : 'points ' + (i + 1) + ' to ' + (i + 2)) + ', near Z' + fmt(zOwn(at[0]), 2) + ' \u00d8' + fmt(2 * Math.abs(at[1]), 2) + ' (ringed in red).');
+  };
   segs.forEach((g) => {
     const pts = [g.a].concat(g.type === 'arc' ? arcPoints(g, Math.PI / 90) : [g.b]);
     for (let j = 1; j < pts.length; j++) {
       const dz = pts[j - 1][0] - pts[j][0], dq = pts[j - 1][1] - pts[j][1];
       const who = g.from !== undefined && g.from < P.length - 1 ? g.from : null;
-      if (dz < -1e-6) { if (who !== null) bad.add(who); fail('An arc bulges back toward the face; make its radius bigger or turn it the other way.'); break; }
+      const mid = [(pts[j - 1][0] + pts[j][0]) / 2, (pts[j - 1][1] + pts[j][1]) / 2];
+      if (dz < -1e-6) { broke(who, mid, 'An arc bulges back toward the face; make its radius bigger or turn it the other way.'); break; }
       if (dq < -1e-6 && slope) {
         // a rise toward the chuck: no steeper than a neutral tool's main edge clears
         const up = dz <= 1e-6 * Math.max(1, Math.abs(dq)) ? 90 : Math.atan2(-dq, dz) * 180 / Math.PI;
         if (up > maxUp + 0.05) {
-          if (who !== null) bad.add(who);
-          fail('The outline gets bigger toward the chuck ' + (up >= 89.95 ? 'with a square shoulder' : 'at ' + fmt(up, 0) + '°') + ', steeper than the neutral tool follows (' + fmt(maxUp, 1) + '°): its main edge leans toward the chuck. Slope the rise, or use a right-hand tool.');
+          broke(who, mid, 'The outline gets bigger toward the chuck ' + (up >= 89.95 ? 'with a square shoulder' : 'at ' + fmt(up, 0) + '°') + ', steeper than the neutral tool follows (' + fmt(maxUp, 1) + '°): its main edge leans toward the chuck. Slope the rise, or use a right-hand tool.');
           break;
         }
       }
       if (dq > 1e-6) {
         if (dz <= 1e-6 * Math.max(1, Math.abs(dq))) {
           if (flat) continue;
-          if (who !== null) bad.add(who);
-          fail(s > 0 ? 'The outline drops straight down toward the centre: an undercut a turning tool cannot cut. Slope it, or use Grooving.'
+          broke(who, mid, s > 0 ? 'The outline drops straight down toward the centre: an undercut a turning tool cannot cut. Slope it, or use Grooving.'
             : 'The bore widens straight out going deeper: an undercut a boring bar cannot cut. Use Grooving (inside).');
           break;
         }
         const ang = Math.atan2(dq, dz) * 180 / Math.PI;
         if (ang > maxDown + 0.05) {
-          if (who !== null) bad.add(who);
-          fail((s > 0 ? 'The outline gets smaller toward the chuck at ' : 'The bore gets wider going deeper in at ') + fmt(ang, 0) + '°, steeper than the ' + (s > 0 ? 'tool' : 'bar') + ' clears (' + fmt(maxDown, 0) + '°, from the tool under Tool and spindle).');
+          broke(who, mid, (s > 0 ? 'The outline gets smaller toward the chuck at ' : 'The bore gets wider going deeper in at ') + fmt(ang, 0) + '°, steeper than the ' + (s > 0 ? 'tool' : 'bar') + ' clears (' + fmt(maxDown, 0) + '°, from the tool under Tool and spindle).');
           break;
         }
       }
     }
   });
-  return { segs: errors.length ? [] : segs, errors, warnings, zEnd: last[0], bad: [...bad] };
+  return { segs: errors.length ? [] : segs, errors, warnings, zEnd: last[0], bad: [...bad], marks };
 }
 
 /**
@@ -219,10 +228,10 @@ export function sketchContourHand(sk, o) {
   const pts = sk.pts.map((p) => { const q = { z: M - p.z, d: p.d }; if (p.fil) q.fil = p.fil; if (p.cham) q.cham = p.cham; return q; }).reverse();
   for (let i = 0; i < n - 1; i++) if (sk.pts[i].arc) pts[n - 2 - i].arc = sk.pts[i].arc;
   if (n && Math.abs(sk.pts[0].z) > 1e-9) return { segs: [], errors: ['The sketch must start on the face, at Z0.'], warnings: [], zEnd: M, bad: [], mirror: M, view: [] };
-  const r = sketchContour({ pts }, { ...o, open: true });
+  const r = sketchContour({ pts }, { ...o, open: true, mirror: M });
   const un = (q) => [M - q[0], q[1]];
   return {
-    ...r, mirror: M,
+    ...r, mirror: M, marks: (r.marks || []).map(un),
     view: r.segs.map((g) => (g.type === 'arc' ? { type: 'arc', a: un(g.b), b: un(g.a), c: un(g.c), r: g.r } : { type: 'line', a: un(g.b), b: un(g.a) })).reverse(),
     bad: [...new Set(r.bad.map((i) => Math.max(0, n - 2 - i)))],
     errors: r.errors.map((t) => leftWords(t, n))
@@ -239,6 +248,18 @@ export function leftWords(t, n = 0) {
       'A step starts bigger than the one before ends: a left-hand tool cuts from the chuck end toward the face, so diameters may only get smaller toward the chuck. Make the rise a taper (Taper to), or use a right-hand tool.')
     .replace('A taper gets smaller toward the chuck', 'A taper gets bigger toward the chuck');
   return 'Left-hand tool: ' + s;
+}
+
+/** The sketch as drawn, in (z, r) with r the radius, arcs in short pieces: for showing a shape that has an error. */
+export function sketchOutline(sk, side = 1) {
+  const out = [];
+  sk.pts.forEach((p, i) => {
+    const a = [p.z, p.d / 2];
+    out.push(a);
+    const nx = sk.pts[i + 1], g = nx && p.arc ? arcThrough(a, [nx.z, nx.d / 2], p.arc * side) : null;
+    if (g) arcPoints({ a, b: [nx.z, nx.d / 2], c: g.c, r: g.r }, Math.PI / 36).slice(0, -1).forEach((q) => out.push(q));
+  });
+  return out;
 }
 
 /** Facts for the tiles, like contourFacts: total length, smallest and largest diameter, and whether any piece is shaped. */

@@ -40,8 +40,11 @@ export function createEngine(el, onPlayState, views = MILL_VIEWS) {
 
   const good = () => !!(e.result && e.result.gcode);
 
+  // a result with errors may bring a problem scene (r.problem: a result with no moves showing where the shape breaks a rule)
+  const problem = () => (e.result && e.result.errors.length && e.result.problem) || null;
+
   e.redraw2d = function () {
-    const r = good() ? e.result : null;
+    const r = good() ? e.result : problem();
     const opts = { selected: e.selected, showZero: e.showZero, pose: play.pose };
     // a failing drawing must not stop the other one (or, inside a React effect, blank the page)
     [[views.draws[0], el.top], [views.draws[1], el.section]].forEach(([fn, canvas]) => {
@@ -51,9 +54,10 @@ export function createEngine(el, onPlayState, views = MILL_VIEWS) {
 
   e.setResult = function (r) {
     e.result = r;
-    const ok = !r.errors.length;
+    // a program with errors (r.gcode with r.errors) can be simulated; the page keeps it from the machine
+    const ok = good();
     play.lines = ok ? r.gcode.split('\n') : [];
-    view3d.setResult(ok ? r : null);
+    view3d.setResult(ok ? r : problem());
     e.redraw2d();
   };
 
@@ -143,7 +147,7 @@ export function createEngine(el, onPlayState, views = MILL_VIEWS) {
     e.placeLineMark(line >= 0);
   };
 
-  const redraw = () => { if (good()) e.redraw2d(); view3d.draw(); };
+  const redraw = () => { if (good() || problem()) e.redraw2d(); view3d.draw(); };
   window.addEventListener('resize', redraw);
   // The canvases stretch with the layout, so redraw whenever a box changes.
   const ro = window.ResizeObserver ? new ResizeObserver(redraw) : null;
