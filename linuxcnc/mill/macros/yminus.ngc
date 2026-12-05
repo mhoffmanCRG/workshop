@@ -16,10 +16,8 @@ o<yminus_clamp> if [#<dist> GT #<room>]
 o<yminus_clamp> endif
 G38.2 Y[-#<dist>]
 G38.5 Y[#<_hal[probe.ps_probe_latch]>] F#<_hal[probe.ps_probevel]> (back off slowly until contact opens)
-G4 P0.2 (let the switch settle)
 G1 Y[#<_hal[probe.ps_probe_latch]>] F#<_ini[TOOLSENSOR]RAPID_SPEED>
 F #<_hal[probe.ps_probevel]>
-G4 P0.5
 G38.2 Y[-#<_hal[probe.ps_probe_latch]>*2]
 (print, probe Y=#5062 )
 G90

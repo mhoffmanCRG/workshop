@@ -15,10 +15,8 @@ o<down_clamp> if [#<dist> GT #<room>]
 o<down_clamp> endif
 G38.2 Z[-#<dist>]
 G38.5 Z[#<_hal[probe.ps_probe_latch]>] F#<_hal[probe.ps_probevel]> (back off slowly until contact opens)
-G4 P0.2 (let the switch settle)
 G1 Z[#<_hal[probe.ps_probe_latch]>] F#<_ini[TOOLSENSOR]RAPID_SPEED>
 F #<_hal[probe.ps_probevel]>
-G4 P0.5 
 G38.2 Z[-#<_hal[probe.ps_probe_latch]>*2]
 G90
 (back to start point)
