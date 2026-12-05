@@ -15,8 +15,9 @@ addf or2.7 servo-thread
 
 #loadrt and2 count=4 
 loadrt and2 names=and2.0,and2.1,and2.2,and2.3,and2.homeall,and2.gotohome,and2.estopReset,and2.togglePwr
-loadrt toggle names=toggle.0,toggle.power,toggle.mist
-loadrt toggle2nist names=toggle2nist.0
+loadrt toggle names=toggle.power,toggle.mist
+loadrt edge names=edge.kbpause
+loadrt oneshot names=oneshot.kbpause,oneshot.kbresume
 loadrt timedelay names=timedelay.power
 loadrt not names=not.estopIsActivated
 loadrt xor2 count=1
@@ -29,9 +30,10 @@ addf and2.homeall servo-thread
 addf and2.gotohome servo-thread
 addf and2.estopReset servo-thread
 addf and2.togglePwr servo-thread
-addf toggle.0 servo-thread
 addf toggle.mist servo-thread
-addf toggle2nist.0 servo-thread
+addf edge.kbpause servo-thread
+addf oneshot.kbpause servo-thread
+addf oneshot.kbresume servo-thread
 addf toggle.power servo-thread
 addf timedelay.power servo-thread
 addf not.estopIsActivated servo-thread
@@ -244,15 +246,24 @@ net jog-a-neg <= matrix_kb.0.key.r1c3
 
 # External Program Pause/Resume and Run/Step Buttons
 # Pause/Resume Section
-net pause-resume-btn and2.0.in0 and2.1.in0 <= matrix_kb.0.key.r3c1
-net pause-on toggle2nist.0.is-on and2.0.in1 and2.3.in1 <= halui.program.is-paused
+# One press = one pulse. The pulse is checked against the state at that moment
+# (running -> pause, paused -> resume) and stretched to 0.2 s so halui sees it.
+# Holding the key does nothing more. (toggle2nist was used here, but from
+# LinuxCNC 2.10 it forces the program back to "not paused" whenever its input
+# is low, which undid every pause from AXIS or M0/M1.)
+setp edge.kbpause.in-edge FALSE
+setp oneshot.kbpause.width 0.2
+setp oneshot.kbpause.retriggerable FALSE
+setp oneshot.kbresume.width 0.2
+setp oneshot.kbresume.retriggerable FALSE
+net pause-resume-btn edge.kbpause.in <= matrix_kb.0.key.r3c1
+net pause-resume-press and2.0.in0 and2.1.in0 <= edge.kbpause.out
+net pause-on and2.0.in1 and2.3.in1 <= halui.program.is-paused
 net run-on and2.1.in1 <= halui.program.is-running
-net pause-sig or2.6.in0 <= and2.0.out
-net resume-sig or2.6.in1 <= and2.1.out
-net toggle-ok toggle.0.in <= or2.6.out
-net togglesig toggle2nist.0.in <= toggle.0.out
-net toggleon halui.program.pause <= toggle2nist.0.on
-net toggleoff halui.program.resume <= toggle2nist.0.off
+net kb-resume-press oneshot.kbresume.in <= and2.0.out
+net kb-pause-press oneshot.kbpause.in <= and2.1.out
+net kb-pause halui.program.pause <= oneshot.kbpause.out
+net kb-resume halui.program.resume <= oneshot.kbresume.out
 # Run/Step Section
 net run-step-btn and2.2.in0 and2.3.in0 hal_manualtoolchange.change_button <= matrix_kb.0.key.r1c1
 net idle-on and2.2.in1 <= halui.program.is-idle
