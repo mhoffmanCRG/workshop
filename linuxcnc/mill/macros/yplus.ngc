@@ -5,7 +5,16 @@ o<yplus> sub
 #<y>=#<_y> (save start Y position) 
 G91
 F #<_hal[probe.ps_searchvel]>
-G38.2 Y[#<_hal[probe.ps_probe_max]>]
+#<dist> = #<_hal[probe.ps_probe_max]>
+#<room> = [#<_ini[AXIS_Y]MAX_LIMIT> - #<_abs_y> - 0.1] (travel left to the soft limit)
+o<yplus_room> if [#<room> LE 0]
+  (abort, yplus: Y is already at its positive limit - jog away and probe again)
+o<yplus_room> endif
+o<yplus_clamp> if [#<dist> GT #<room>]
+  (print, yplus: probe max #<dist> clamped to #<room> remaining Y travel)
+  #<dist> = #<room>
+o<yplus_clamp> endif
+G38.2 Y[#<dist>]
 G38.5 Y[-#<_hal[probe.ps_probe_latch]>] F#<_hal[probe.ps_probevel]> (back off slowly until contact opens)
 G4 P0.2 (let the switch settle)
 G1 Y[-#<_hal[probe.ps_probe_latch]>] F#<_ini[TOOLSENSOR]RAPID_SPEED>

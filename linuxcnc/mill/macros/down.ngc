@@ -4,7 +4,16 @@ o<down> sub
 #<z>=#<_z> (save current Z position)
 G91
 F #<_hal[probe.ps_searchvel]>
-G38.2 Z[-#<_hal[probe.ps_probe_max]>]
+#<dist> = #<_hal[probe.ps_probe_max]>
+#<room> = [#<_abs_z> - #<_ini[AXIS_Z]MIN_LIMIT> - 0.1] (travel left to the soft limit)
+o<down_room> if [#<room> LE 0]
+  (abort, down: Z is already at its negative limit - jog away and probe again)
+o<down_room> endif
+o<down_clamp> if [#<dist> GT #<room>]
+  (print, down: probe max #<dist> clamped to #<room> remaining Z travel)
+  #<dist> = #<room>
+o<down_clamp> endif
+G38.2 Z[-#<dist>]
 G38.5 Z[#<_hal[probe.ps_probe_latch]>] F#<_hal[probe.ps_probevel]> (back off slowly until contact opens)
 G4 P0.2 (let the switch settle)
 G1 Z[#<_hal[probe.ps_probe_latch]>] F#<_ini[TOOLSENSOR]RAPID_SPEED>

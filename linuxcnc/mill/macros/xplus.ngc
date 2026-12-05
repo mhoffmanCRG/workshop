@@ -4,7 +4,16 @@ o<xplus> sub
 #<x>=#<_x> (save start X position) 
 G91
 F #<_hal[probe.ps_searchvel]>
-G38.2 X[#<_hal[probe.ps_probe_max]>]
+#<dist> = #<_hal[probe.ps_probe_max]>
+#<room> = [#<_ini[AXIS_X]MAX_LIMIT> - #<_abs_x> - 0.1] (travel left to the soft limit)
+o<xplus_room> if [#<room> LE 0]
+  (abort, xplus: X is already at its positive limit - jog away and probe again)
+o<xplus_room> endif
+o<xplus_clamp> if [#<dist> GT #<room>]
+  (print, xplus: probe max #<dist> clamped to #<room> remaining X travel)
+  #<dist> = #<room>
+o<xplus_clamp> endif
+G38.2 X[#<dist>]
 G38.5 X[-#<_hal[probe.ps_probe_latch]>] F#<_hal[probe.ps_probevel]> (back off slowly until contact opens)
 G4 P0.2 (let the switch settle)
 G1 X[-#<_hal[probe.ps_probe_latch]>] F#<_ini[TOOLSENSOR]RAPID_SPEED>
