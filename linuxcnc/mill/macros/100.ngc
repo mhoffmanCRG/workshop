@@ -1,10 +1,6 @@
 o<100> sub
 (print, Excecuting o100 )
 
-O100 if [ #5400 NE 0 ]
-(abort, Please insert Probe and select tool 0: M6 T0 G43)
-O100 endif
-
 G49 (reset tool offset)
 
 #<z>=#<_z> (save current Z position)
